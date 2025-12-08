@@ -1,0 +1,32 @@
+# === Core Backend ===
+python-dotenv
+requests
+
+# === LangChain & AI Framework ===
+langchain
+langchain-community
+langchain-core
+langgraph
+
+# === Vector DB (Chroma) ===
+chromadb
+
+# === Embeddings (OpenAI) ===
+openai
+
+# === Frontend / Dashboard ===
+streamlit
+plotly
+
+# === 데이터 처리 ===
+pandas
+numpy
+
+# === 스케줄링 & 자동화 ===
+schedule
+
+# === Slack Notification ===
+slack-sdk
+
+# === 기타 유틸 ===
+beautifulsoup4
