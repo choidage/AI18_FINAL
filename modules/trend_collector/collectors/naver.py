@@ -1,29 +1,37 @@
 """
 네이버 트렌드 수집기
-네이버 검색 API를 통해 실시간 트렌드 키워드를 수집합니다.
+SerpAPI Naver Search를 통해 실시간 트렌드 키워드를 수집합니다.
 """
 
 from typing import List, Dict, Any
 from datetime import datetime
-import requests
-from bs4 import BeautifulSoup
+
+try:
+    from serpapi import GoogleSearch
+    SERPAPI_AVAILABLE = True
+except ImportError:
+    SERPAPI_AVAILABLE = False
 
 from core.config.settings import settings
 from core.logging.logger import get_logger
 from core.schemas.models import TrendKeyword
-from core.utils.helpers import retry_on_failure, clean_text
+from core.utils.helpers import retry_on_failure, clean_text, extract_keywords
 
 logger = get_logger(__name__)
 
 
 class NaverTrendCollector:
-    """네이버 트렌드 수집기"""
+    """네이버 트렌드 수집기 (SerpAPI 기반)"""
 
     def __init__(self):
         """초기화"""
-        self.client_id = settings.NAVER_CLIENT_ID
-        self.client_secret = settings.NAVER_CLIENT_SECRET
-        self.search_api_url = "https://openapi.naver.com/v1/search/blog.json"
+        self.api_key = settings.SERPAPI_API_KEY
+
+        if not SERPAPI_AVAILABLE:
+            logger.warning("SerpAPI library not installed. Run: pip install google-search-results")
+
+        if not self.api_key:
+            logger.warning("SERPAPI_API_KEY not configured")
 
     @retry_on_failure(max_retries=3, delay=1.0)
     def collect_trends(self, limit: int = 10) -> List[TrendKeyword]:
@@ -36,17 +44,58 @@ class NaverTrendCollector:
         Returns:
             List[TrendKeyword]: 트렌드 키워드 리스트
         """
-        logger.info("Collecting trends from Naver...")
+        if not SERPAPI_AVAILABLE or not self.api_key:
+            logger.warning("SerpAPI not available, returning empty list")
+            return []
+
+        logger.info("Collecting trends from Naver via SerpAPI...")
 
         try:
-            # 네이버 실시간 검색어는 공식 API가 없으므로
-            # 인기 키워드를 대체 방법으로 수집
-            keywords = self._get_popular_keywords(limit)
+            # 네이버에서 인기 키워드 검색
+            # "트렌드", "인기", "뉴스" 등의 키워드로 검색하여 관련 키워드 추출
+            popular_queries = ["트렌드", "인기", "실시간"]
+
+            all_keywords = {}
+
+            for query in popular_queries:
+                search_params = {
+                    "engine": "naver",
+                    "query": query,
+                    "where": "web",
+                    "api_key": self.api_key
+                }
+
+                search = GoogleSearch(search_params)
+                results = search.get_dict()
+
+                # 웹 검색 결과에서 키워드 추출
+                web_results = results.get("web_organic_results", [])[:10]
+
+                for result in web_results:
+                    title = result.get("title", "")
+                    snippet = result.get("snippet", "")
+
+                    # 키워드 추출
+                    title_keywords = extract_keywords(title)
+                    snippet_keywords = extract_keywords(snippet)
+
+                    # 키워드 빈도 계산
+                    for keyword in title_keywords:
+                        all_keywords[keyword] = all_keywords.get(keyword, 0) + 2
+
+                    for keyword in snippet_keywords:
+                        all_keywords[keyword] = all_keywords.get(keyword, 0) + 1
+
+            # 상위 키워드 선택
+            sorted_keywords = sorted(
+                all_keywords.items(),
+                key=lambda x: x[1],
+                reverse=True
+            )[:limit]
 
             # TrendKeyword 객체로 변환
             trend_keywords = []
-            for idx, keyword in enumerate(keywords):
-                # 검색량 기반 점수 계산 (상위일수록 높은 점수)
+            for idx, (keyword, count) in enumerate(sorted_keywords):
                 score = (limit - idx) / limit * 100
 
                 trend = TrendKeyword(
@@ -54,91 +103,117 @@ class NaverTrendCollector:
                     score=score,
                     source="naver",
                     collected_at=datetime.now(),
-                    metadata={"rank": idx + 1}
+                    metadata={
+                        "rank": idx + 1,
+                        "count": count,
+                        "api": "serpapi"
+                    }
                 )
                 trend_keywords.append(trend)
 
-            logger.info(f"Collected {len(trend_keywords)} trends from Naver")
+            logger.info(f"Collected {len(trend_keywords)} trends from Naver via SerpAPI")
             return trend_keywords
 
         except Exception as e:
-            logger.error(f"Failed to collect Naver trends: {e}")
+            logger.error(f"Failed to collect Naver trends via SerpAPI: {e}")
             return []
 
-    def _get_popular_keywords(self, limit: int) -> List[str]:
-        """
-        인기 키워드를 수집합니다.
-
-        Args:
-            limit: 수집할 키워드 수
-
-        Returns:
-            List[str]: 키워드 리스트
-        """
-        # 샘플 키워드 (실제로는 네이버 데이터랩 API 또는 크롤링 사용)
-        # 여기서는 기본 키워드를 반환
-        sample_keywords = [
-            "AI", "챗GPT", "블로그", "트렌드", "마케팅",
-            "SEO", "콘텐츠", "자동화", "뉴스", "기술"
-        ]
-
-        return sample_keywords[:limit]
-
-    def search_keyword(self, keyword: str, display: int = 10) -> List[Dict[str, Any]]:
+    @retry_on_failure(max_retries=3, delay=1.0)
+    def search_keyword(self, keyword: str, display: int = 10, where: str = "web") -> List[Dict[str, Any]]:
         """
         네이버 검색 API를 사용하여 키워드를 검색합니다.
 
         Args:
             keyword: 검색 키워드
             display: 검색 결과 수
+            where: 검색 타입 (web, blog, news, image, video 등)
 
         Returns:
             List[Dict[str, Any]]: 검색 결과 리스트
         """
-        if not self.client_id or not self.client_secret:
-            logger.warning("Naver API credentials not configured")
+        if not SERPAPI_AVAILABLE or not self.api_key:
+            logger.warning("SerpAPI not available")
             return []
-
-        headers = {
-            "X-Naver-Client-Id": self.client_id,
-            "X-Naver-Client-Secret": self.client_secret
-        }
-
-        params = {
-            "query": keyword,
-            "display": display,
-            "sort": "sim"  # 정확도순
-        }
 
         try:
-            response = requests.get(
-                self.search_api_url,
-                headers=headers,
-                params=params,
-                timeout=10
-            )
-            response.raise_for_status()
+            search_params = {
+                "engine": "naver",
+                "query": keyword,
+                "where": where,
+                "api_key": self.api_key
+            }
 
-            data = response.json()
-            items = data.get("items", [])
+            search = GoogleSearch(search_params)
+            results = search.get_dict()
+
+            # 검색 타입에 따른 결과 키 매핑
+            result_keys = {
+                "web": "web_organic_results",
+                "blog": "blog_results",
+                "news": "news_results",
+                "image": "images",
+                "video": "video_results"
+            }
+
+            result_key = result_keys.get(where, "web_organic_results")
+            items = results.get(result_key, [])[:display]
 
             # 결과 정리
-            results = []
+            search_results = []
             for item in items:
-                results.append({
+                result_data = {
                     "title": clean_text(item.get("title", "")),
                     "link": item.get("link", ""),
-                    "description": clean_text(item.get("description", "")),
-                    "bloggername": item.get("bloggername", ""),
-                    "postdate": item.get("postdate", "")
-                })
+                    "snippet": clean_text(item.get("snippet", "")),
+                }
 
-            logger.info(f"Found {len(results)} results for keyword: {keyword}")
-            return results
+                # 타입별 추가 필드
+                if where == "blog":
+                    result_data["blogger"] = item.get("blogger", {}).get("name", "")
+                    result_data["date"] = item.get("date", "")
+                elif where == "news":
+                    result_data["source"] = item.get("source", "")
+                    result_data["date"] = item.get("date", "")
+                elif where == "video":
+                    result_data["channel"] = item.get("channel", "")
+                    result_data["duration"] = item.get("duration", "")
 
-        except requests.RequestException as e:
-            logger.error(f"Naver search API request failed: {e}")
+                search_results.append(result_data)
+
+            logger.info(f"Found {len(search_results)} {where} results for keyword '{keyword}' via SerpAPI")
+            return search_results
+
+        except Exception as e:
+            logger.error(f"Naver search failed for '{keyword}' via SerpAPI: {e}")
             return []
+
+    @retry_on_failure(max_retries=3, delay=1.0)
+    def search_blog(self, keyword: str, display: int = 10) -> List[Dict[str, Any]]:
+        """
+        네이버 블로그 검색
+
+        Args:
+            keyword: 검색 키워드
+            display: 결과 수
+
+        Returns:
+            List[Dict[str, Any]]: 블로그 검색 결과
+        """
+        return self.search_keyword(keyword, display, where="blog")
+
+    @retry_on_failure(max_retries=3, delay=1.0)
+    def search_news(self, keyword: str, display: int = 10) -> List[Dict[str, Any]]:
+        """
+        네이버 뉴스 검색
+
+        Args:
+            keyword: 검색 키워드
+            display: 결과 수
+
+        Returns:
+            List[Dict[str, Any]]: 뉴스 검색 결과
+        """
+        return self.search_keyword(keyword, display, where="news")
 
     def get_keyword_popularity(self, keyword: str) -> float:
         """
@@ -151,10 +226,18 @@ class NaverTrendCollector:
             float: 인기도 점수 (0-100)
         """
         # 검색 결과 수를 기반으로 인기도 계산
-        results = self.search_keyword(keyword, display=100)
+        web_results = self.search_keyword(keyword, display=10, where="web")
+        blog_results = self.search_blog(keyword, display=10)
+        news_results = self.search_news(keyword, display=10)
 
-        # 검색 결과가 많을수록 높은 점수
-        result_count = len(results)
-        popularity = min(100, result_count)
+        # 각 채널별 가중치 적용
+        total_score = (
+            len(web_results) * 1.0 +
+            len(blog_results) * 0.8 +
+            len(news_results) * 1.2
+        )
+
+        # 정규화 (0-100)
+        popularity = min(100, (total_score / 30) * 100)
 
         return popularity
