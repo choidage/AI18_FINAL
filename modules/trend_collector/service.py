@@ -139,12 +139,13 @@ class TrendCollectorService:
         for trend in trends:
             try:
                 # 중복 체크 (같은 키워드, 소스, 날짜)
+                today = datetime.now().strftime('%Y-%m-%d')
                 existing = db.fetchone(
                     """
                     SELECT id FROM trends
-                    WHERE keyword = ? AND source = ? AND DATE(collected_at) = DATE(?)
+                    WHERE keyword = ? AND source = ? AND collected_date = ?
                     """,
-                    (trend.keyword, trend.source, datetime.now().isoformat())
+                    (trend.keyword, trend.source, today)
                 )
 
                 if existing:
@@ -154,14 +155,15 @@ class TrendCollectorService:
                 # 저장
                 db.execute(
                     """
-                    INSERT INTO trends (keyword, score, source, collected_at)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO trends (keyword, score, source, collected_at, collected_date)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
                     (
                         trend.keyword,
                         trend.score,
                         trend.source,
-                        trend.collected_at.isoformat()
+                        trend.collected_at.isoformat(),
+                        trend.collected_at.strftime('%Y-%m-%d')
                     )
                 )
 

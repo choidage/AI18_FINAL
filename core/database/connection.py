@@ -79,7 +79,8 @@ class DatabaseConnection:
                 score REAL NOT NULL,
                 source TEXT NOT NULL,
                 collected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                UNIQUE(keyword, source, DATE(collected_at))
+                collected_date TEXT DEFAULT CURRENT_DATE,
+                UNIQUE(keyword, source, collected_date)
             )
         """)
 
