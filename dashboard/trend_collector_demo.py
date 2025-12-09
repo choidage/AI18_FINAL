@@ -58,7 +58,7 @@ st.markdown("""
 def main():
     # 헤더
     st.markdown('<p class="main-header">📊 Trend Collector Dashboard</p>', unsafe_allow_html=True)
-    st.markdown("**SerpAPI 기반 실시간 트렌드 수집 모듈**")
+    st.markdown("**포털 실시간 인기 검색어 & 트렌드 수집 대시보드**")
 
     # API 키 상태 확인
     with st.sidebar:
@@ -80,10 +80,19 @@ def main():
         min_source_count = st.slider("최소 출처 수", min_value=1, max_value=3, value=2, step=1)
         region = st.selectbox("지역 코드", ["KR", "US", "JP"], index=0)
         save_to_db = st.checkbox("데이터베이스 저장", value=False)
-        use_realtime = st.checkbox("🔥 실시간 검색어 포함", value=False)
+
+        st.markdown("---")
+        st.markdown("#### 수집 모드")
+        use_realtime = st.checkbox("🔥 실시간 인기 검색어 모드", value=True)
         if use_realtime:
-            st.caption("⚠️ 네이버, Daum 실시간 검색어 크롤링")
-            st.caption("(개인용으로만 사용하세요)")
+            st.caption("✅ Google Trending Now")
+            st.caption("✅ 네이버 실시간 검색어 (크롤링)")
+            st.caption("✅ Daum 실시간 검색어 (크롤링)")
+            st.caption("✅ YouTube 인기 차트")
+            st.info("💡 포털에서 제공하는 실시간 검색어만 수집합니다")
+        else:
+            st.caption("📊 검색 기반 트렌드 수집")
+            st.caption("(키워드 검색 결과 분석)")
 
         st.markdown("---")
 
@@ -95,19 +104,23 @@ def main():
             st.session_state.run_quick = True
 
     # 메인 컨텐츠
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
 
     with col1:
-        st.markdown("### 📈 Google Trends")
-        st.caption("SerpAPI Google Trends + Trending Now")
+        st.markdown("### 🌐 Google")
+        st.caption("Trending Now")
 
     with col2:
-        st.markdown("### 🔍 Naver Search")
-        st.caption("SerpAPI Naver + 실시간 검색어")
+        st.markdown("### 🔥 Naver")
+        st.caption("실시간 검색어")
 
     with col3:
+        st.markdown("### ⚡ Daum")
+        st.caption("실시간 검색어")
+
+    with col4:
         st.markdown("### 🎥 YouTube")
-        st.caption("SerpAPI YouTube Trending")
+        st.caption("인기 차트")
 
     st.markdown("---")
 
@@ -177,12 +190,19 @@ def main():
             - **키워드 수집 개수**: 각 소스별로 수집할 키워드 수
             - **최소 출처 수**: 여러 소스에서 공통으로 나타난 키워드만 선택
             - **지역 코드**: KR(한국), US(미국), JP(일본)
-            - **실시간 검색어 포함**: 네이버/Daum 실시간 검색어 크롤링 (개인용)
 
-            #### 3. 수집 모드
-            - **일반 수집**: 기본 소스(Google Trends, Naver, YouTube)에서 데이터 수집
-            - **실시간 수집**: 네이버/Daum 실시간 검색어 크롤링 추가 (사람처럼 1-3초 딜레이)
-            - **빠른 수집**: 통합 랭킹 Top 5 키워드만 빠르게 수집
+            #### 3. 수집 모드 선택
+
+            **🔥 실시간 인기 검색어 모드** (권장, 기본값)
+            - 포털에서 제공하는 실시간 검색어 순위 수집
+            - Google Trending Now (실시간 급상승)
+            - 네이버 실시간 검색어 (크롤링)
+            - Daum 실시간 검색어 (크롤링)
+            - YouTube 인기 차트
+
+            **📊 검색 기반 모드**
+            - 키워드 검색 결과를 분석하여 트렌드 추출
+            - Google Trends, Naver, YouTube 검색 API 사용
 
             #### 4. 데이터 저장
             - **데이터베이스 저장** 옵션을 활성화하면 SQLite DB에 저장
