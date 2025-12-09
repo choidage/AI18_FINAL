@@ -1,6 +1,6 @@
 """
 Daum 실시간 검색어 크롤러
-Daum 포털에서 실시간 검색어를 크롤링합니다.
+Daum 연예 TOP 키워드에서 실시간 검색어를 크롤링합니다.
 
 ⚠️ 주의: 개인 용도로만 사용하세요.
 """
@@ -25,7 +25,7 @@ logger = get_logger(__name__)
 
 
 class DaumRealtimeCollector:
-    """Daum 실시간 검색어 크롤러"""
+    """Daum 실시간 검색어 크롤러 (연예 TOP 키워드)"""
 
     def __init__(self):
         """초기화"""
@@ -62,7 +62,7 @@ class DaumRealtimeCollector:
     @retry_on_failure(max_retries=3, delay=2.0)
     def collect_trends(self, limit: int = 20) -> List[TrendKeyword]:
         """
-        Daum 실시간 검색어를 수집합니다.
+        Daum 연예 TOP 키워드에서 실시간 검색어를 수집합니다.
 
         Args:
             limit: 수집할 키워드 수
@@ -74,11 +74,11 @@ class DaumRealtimeCollector:
             logger.warning("requests not available, returning empty list")
             return []
 
-        logger.info("Collecting realtime trends from Daum...")
+        logger.info("Collecting realtime trends from Daum Entertainment...")
 
         try:
-            # Daum 실시간 검색어 페이지
-            url = "https://www.daum.net/"
+            # Daum 연예 TOP 키워드 페이지
+            url = "https://entertain.daum.net/ranking/keyword"
 
             # 사람처럼 천천히 접근
             self._human_delay(1.5, 3.0)
@@ -88,130 +88,72 @@ class DaumRealtimeCollector:
 
             soup = BeautifulSoup(response.text, 'html.parser')
 
-            # Daum 메인 페이지의 실시간 검색어 추출
-            # CSS 선택자는 Daum 페이지 구조에 따라 변경될 수 있음
-            keywords_elements = soup.select('.rank_cont .link_issue')
+            # 연예 TOP 키워드 추출
+            # 여러 선택자 시도
+            trend_keywords = []
 
-            if not keywords_elements:
-                # 대체 선택자 시도
-                keywords_elements = soup.select('.realtime_part .link_favorsch')
+            # 시도 1: 순위 리스트 기반
+            keyword_elements = (
+                soup.select('.ranking_keyword li a') or
+                soup.select('.rank_list li a') or
+                soup.select('.keyword_list li') or
+                soup.select('.list_keyword li a')
+            )
 
-            if not keywords_elements:
-                logger.warning("Could not find Daum realtime keywords elements")
+            # 시도 2: div/span 기반
+            if not keyword_elements:
+                keyword_elements = (
+                    soup.select('div.keyword') or
+                    soup.select('span.keyword') or
+                    soup.select('.keyword_area a')
+                )
+
+            # 시도 3: 일반 링크 검색
+            if not keyword_elements:
+                # 연예 페이지의 링크들 중에서 키워드 추출
+                keyword_elements = soup.find_all('a', class_=lambda x: x and 'keyword' in x.lower())
+
+            # 시도 4: 테이블 기반
+            if not keyword_elements:
+                keyword_elements = soup.select('table.tbl_keyword tr td a') or soup.select('.tbl_ranking td a')
+
+            if not keyword_elements:
+                logger.warning("Could not find Daum entertainment keyword elements")
                 return []
 
-            trend_keywords = []
-            for idx, element in enumerate(keywords_elements[:limit], 1):
-                keyword = element.get_text(strip=True)
+            for idx, element in enumerate(keyword_elements[:limit], 1):
+                keyword_text = element.get_text(strip=True)
 
-                if not keyword:
+                # 빈 문자열이나 너무 짧은 키워드 제외
+                if not keyword_text or len(keyword_text) < 2:
                     continue
+
+                # 순위 정보가 포함되어 있으면 제거 (예: "1. 키워드")
+                if '.' in keyword_text and keyword_text.split('.')[0].isdigit():
+                    keyword_text = keyword_text.split('.', 1)[-1].strip()
 
                 # 점수 계산 (순위 기반)
                 score = (limit - idx + 1) / limit * 100
 
                 trend = TrendKeyword(
-                    keyword=keyword,
+                    keyword=keyword_text,
                     score=score,
                     source="daum_realtime",
                     collected_at=datetime.now(),
                     metadata={
                         "rank": idx,
-                        "type": "realtime"
+                        "type": "realtime",
+                        "category": "entertainment"
                     }
                 )
                 trend_keywords.append(trend)
 
-            logger.info(f"Collected {len(trend_keywords)} realtime trends from Daum")
+            logger.info(f"Collected {len(trend_keywords)} realtime trends from Daum Entertainment")
             return trend_keywords
 
         except requests.RequestException as e:
-            logger.error(f"Failed to collect Daum realtime trends: {e}")
+            logger.error(f"Failed to collect Daum entertainment trends: {e}")
             return []
         except Exception as e:
             logger.error(f"Unexpected error collecting Daum trends: {e}")
             return []
-
-    @retry_on_failure(max_retries=3, delay=2.0)
-    def get_news_keywords(self, limit: int = 10) -> List[TrendKeyword]:
-        """
-        Daum 뉴스 인기 키워드를 수집합니다.
-
-        Args:
-            limit: 수집할 키워드 수
-
-        Returns:
-            List[TrendKeyword]: 트렌드 키워드 리스트
-        """
-        if not REQUESTS_AVAILABLE or not self.session:
-            return []
-
-        try:
-            url = "https://news.daum.net/"
-
-            self._human_delay(1.0, 2.5)
-
-            response = self.session.get(url, headers=self.headers, timeout=10)
-            response.raise_for_status()
-
-            soup = BeautifulSoup(response.text, 'html.parser')
-
-            # 뉴스 인기 키워드 추출
-            keywords_elements = soup.select('.rank_news .link_txt')
-
-            trend_keywords = []
-            for idx, element in enumerate(keywords_elements[:limit], 1):
-                keyword = element.get_text(strip=True)
-
-                if not keyword:
-                    continue
-
-                score = (limit - idx + 1) / limit * 80  # 뉴스는 약간 낮은 점수
-
-                trend = TrendKeyword(
-                    keyword=keyword,
-                    score=score,
-                    source="daum_news",
-                    collected_at=datetime.now(),
-                    metadata={
-                        "rank": idx,
-                        "type": "news"
-                    }
-                )
-                trend_keywords.append(trend)
-
-            logger.info(f"Collected {len(trend_keywords)} news keywords from Daum")
-            return trend_keywords
-
-        except Exception as e:
-            logger.error(f"Failed to get Daum news keywords: {e}")
-            return []
-
-    def get_combined_trends(self, limit: int = 20) -> List[TrendKeyword]:
-        """
-        실시간 검색어와 뉴스 키워드를 통합하여 반환합니다.
-
-        Args:
-            limit: 수집할 키워드 수
-
-        Returns:
-            List[TrendKeyword]: 트렌드 키워드 리스트
-        """
-        realtime = self.collect_trends(limit=limit)
-
-        # 뉴스 키워드도 추가
-        self._human_delay(2.0, 4.0)  # 페이지 간 이동 딜레이
-
-        news = self.get_news_keywords(limit=limit // 2)
-
-        # 중복 제거하며 통합
-        combined = {}
-        for trend in realtime + news:
-            if trend.keyword not in combined:
-                combined[trend.keyword] = trend
-            else:
-                # 이미 있으면 더 높은 점수 유지
-                if trend.score > combined[trend.keyword].score:
-                    combined[trend.keyword] = trend
-
-        return list(combined.values())[:limit]
