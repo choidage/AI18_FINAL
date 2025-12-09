@@ -30,3 +30,7 @@ slack-sdk
 
 # === 기타 유틸 ===
 beautifulsoup4
+
+# === API 클라이언트 ===
+google-search-results  # SerpAPI
+google-api-python-client  # YouTube Data API

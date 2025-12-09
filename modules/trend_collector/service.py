@@ -3,3 +3,260 @@
 수집 → 랭킹 → 저장의 전체 프로세스를 관리하는 핵심 로직입니다.
 """
 
+from typing import List, Dict, Optional
+from datetime import datetime
+
+from core.logging.logger import get_logger
+from core.database.connection import db
+from core.schemas.models import TrendKeyword
+
+from modules.trend_collector.collectors.naver import NaverTrendCollector
+from modules.trend_collector.collectors.google_trends import GoogleTrendsCollector
+from modules.trend_collector.collectors.youtube import YouTubeTrendCollector
+from modules.trend_collector.ranking.score_calculator import TrendScoreCalculator
+
+logger = get_logger(__name__)
+
+
+class TrendCollectorService:
+    """트렌드 수집 서비스"""
+
+    def __init__(self):
+        """초기화"""
+        self.naver_collector = NaverTrendCollector()
+        self.google_collector = GoogleTrendsCollector()
+        self.youtube_collector = YouTubeTrendCollector()
+        self.score_calculator = TrendScoreCalculator()
+
+        logger.info("TrendCollectorService initialized")
+
+    def collect_all_trends(
+        self,
+        limit_per_source: int = 10,
+        region: str = "KR"
+    ) -> Dict[str, List[TrendKeyword]]:
+        """
+        모든 소스에서 트렌드를 수집합니다.
+
+        Args:
+            limit_per_source: 소스당 수집할 키워드 수
+            region: 지역 코드
+
+        Returns:
+            Dict[str, List[TrendKeyword]]: 소스별 트렌드 딕셔너리
+        """
+        logger.info(f"Collecting trends from all sources (limit={limit_per_source}, region={region})...")
+
+        trends_by_source = {}
+
+        # 네이버 수집
+        try:
+            naver_trends = self.naver_collector.collect_trends(limit=limit_per_source)
+            trends_by_source["naver"] = naver_trends
+            logger.info(f"Collected {len(naver_trends)} trends from Naver")
+        except Exception as e:
+            logger.error(f"Failed to collect from Naver: {e}")
+            trends_by_source["naver"] = []
+
+        # 구글 트렌드 수집
+        try:
+            google_trends = self.google_collector.collect_trends(
+                limit=limit_per_source,
+                region=region
+            )
+            trends_by_source["google_trends"] = google_trends
+            logger.info(f"Collected {len(google_trends)} trends from Google Trends")
+        except Exception as e:
+            logger.error(f"Failed to collect from Google Trends: {e}")
+            trends_by_source["google_trends"] = []
+
+        # 유튜브 수집
+        try:
+            youtube_trends = self.youtube_collector.collect_trends(
+                limit=limit_per_source,
+                region_code=region
+            )
+            trends_by_source["youtube"] = youtube_trends
+            logger.info(f"Collected {len(youtube_trends)} trends from YouTube")
+        except Exception as e:
+            logger.error(f"Failed to collect from YouTube: {e}")
+            trends_by_source["youtube"] = []
+
+        return trends_by_source
+
+    def get_ranked_trends(
+        self,
+        limit: int = 10,
+        min_source_count: int = 1,
+        region: str = "KR"
+    ) -> List[TrendKeyword]:
+        """
+        랭킹된 트렌드를 반환합니다.
+
+        Args:
+            limit: 반환할 트렌드 수
+            min_source_count: 최소 소스 개수
+            region: 지역 코드
+
+        Returns:
+            List[TrendKeyword]: 랭킹된 트렌드 리스트
+        """
+        logger.info("Getting ranked trends...")
+
+        # 모든 소스에서 트렌드 수집
+        trends_by_source = self.collect_all_trends(
+            limit_per_source=limit * 2,  # 더 많이 수집
+            region=region
+        )
+
+        # 종합 점수 계산
+        all_trends = self.score_calculator.calculate_scores(trends_by_source)
+
+        # 상위 트렌드 선택
+        top_trends = self.score_calculator.get_top_keywords(
+            trends=all_trends,
+            top_n=limit,
+            min_source_count=min_source_count
+        )
+
+        logger.info(f"Ranked {len(top_trends)} trends")
+        return top_trends
+
+    def save_trends_to_db(self, trends: List[TrendKeyword]) -> int:
+        """
+        트렌드를 데이터베이스에 저장합니다.
+
+        Args:
+            trends: 저장할 트렌드 리스트
+
+        Returns:
+            int: 저장된 개수
+        """
+        logger.info(f"Saving {len(trends)} trends to database...")
+
+        saved_count = 0
+
+        for trend in trends:
+            try:
+                # 중복 체크 (같은 키워드, 소스, 날짜)
+                existing = db.fetchone(
+                    """
+                    SELECT id FROM trends
+                    WHERE keyword = ? AND source = ? AND DATE(collected_at) = DATE(?)
+                    """,
+                    (trend.keyword, trend.source, datetime.now().isoformat())
+                )
+
+                if existing:
+                    logger.debug(f"Trend already exists: {trend.keyword}")
+                    continue
+
+                # 저장
+                db.execute(
+                    """
+                    INSERT INTO trends (keyword, score, source, collected_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        trend.keyword,
+                        trend.score,
+                        trend.source,
+                        trend.collected_at.isoformat()
+                    )
+                )
+
+                saved_count += 1
+
+            except Exception as e:
+                logger.error(f"Failed to save trend '{trend.keyword}': {e}")
+
+        logger.info(f"Saved {saved_count}/{len(trends)} trends to database")
+        return saved_count
+
+    def get_trends_from_db(
+        self,
+        limit: int = 10,
+        source: Optional[str] = None,
+        days: int = 1
+    ) -> List[TrendKeyword]:
+        """
+        데이터베이스에서 트렌드를 조회합니다.
+
+        Args:
+            limit: 조회할 개수
+            source: 소스 필터 (선택)
+            days: 조회할 일수
+
+        Returns:
+            List[TrendKeyword]: 트렌드 리스트
+        """
+        query = """
+            SELECT keyword, score, source, collected_at
+            FROM trends
+            WHERE DATE(collected_at) >= DATE('now', '-{} days')
+        """.format(days)
+
+        params = []
+
+        if source:
+            query += " AND source = ?"
+            params.append(source)
+
+        query += " ORDER BY score DESC LIMIT ?"
+        params.append(limit)
+
+        try:
+            rows = db.fetchall(query, tuple(params))
+
+            trends = []
+            for row in rows:
+                trend = TrendKeyword(
+                    keyword=row["keyword"],
+                    score=row["score"],
+                    source=row["source"],
+                    collected_at=datetime.fromisoformat(row["collected_at"])
+                )
+                trends.append(trend)
+
+            logger.info(f"Retrieved {len(trends)} trends from database")
+            return trends
+
+        except Exception as e:
+            logger.error(f"Failed to retrieve trends from database: {e}")
+            return []
+
+    def run(
+        self,
+        limit: int = 10,
+        save_to_db: bool = True,
+        min_source_count: int = 1
+    ) -> List[TrendKeyword]:
+        """
+        전체 트렌드 수집 프로세스를 실행합니다.
+
+        Args:
+            limit: 수집할 트렌드 수
+            save_to_db: DB 저장 여부
+            min_source_count: 최소 소스 개수
+
+        Returns:
+            List[TrendKeyword]: 수집된 트렌드 리스트
+        """
+        logger.info("=== Starting Trend Collection Process ===")
+
+        # 랭킹된 트렌드 가져오기
+        trends = self.get_ranked_trends(
+            limit=limit,
+            min_source_count=min_source_count
+        )
+
+        # 데이터베이스 저장
+        if save_to_db and trends:
+            self.save_trends_to_db(trends)
+
+        # 통계 출력
+        stats = self.score_calculator.get_keyword_statistics(trends)
+        logger.info(f"Trend Statistics: {stats}")
+
+        logger.info(f"=== Trend Collection Complete: {len(trends)} trends ===")
+        return trends

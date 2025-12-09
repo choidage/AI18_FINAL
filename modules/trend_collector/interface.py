@@ -3,3 +3,140 @@
 메인 워크플로우와 연결하기 위한 외부 API를 제공합니다.
 """
 
+from typing import List, Dict, Any
+
+from core.logging.logger import get_logger
+from core.schemas.models import TrendKeyword
+
+from modules.trend_collector.service import TrendCollectorService
+
+logger = get_logger(__name__)
+
+
+def collect_trends(
+    limit: int = 10,
+    save_to_db: bool = True,
+    min_source_count: int = 1,
+    region: str = "KR"
+) -> List[TrendKeyword]:
+    """
+    트렌드를 수집합니다.
+
+    Args:
+        limit: 수집할 트렌드 수
+        save_to_db: DB 저장 여부
+        min_source_count: 최소 소스 개수 (여러 소스에서 나온 키워드만 선택)
+        region: 지역 코드
+
+    Returns:
+        List[TrendKeyword]: 수집된 트렌드 리스트
+
+    Example:
+        >>> trends = collect_trends(limit=10, min_source_count=2)
+        >>> for trend in trends:
+        ...     print(f"{trend.keyword}: {trend.score}")
+    """
+    service = TrendCollectorService()
+    return service.run(
+        limit=limit,
+        save_to_db=save_to_db,
+        min_source_count=min_source_count
+    )
+
+
+def get_trends_by_source(
+    source: str,
+    limit: int = 10,
+    region: str = "KR"
+) -> List[TrendKeyword]:
+    """
+    특정 소스에서만 트렌드를 수집합니다.
+
+    Args:
+        source: 소스 이름 (naver, google_trends, youtube)
+        limit: 수집할 트렌드 수
+        region: 지역 코드
+
+    Returns:
+        List[TrendKeyword]: 트렌드 리스트
+
+    Example:
+        >>> trends = get_trends_by_source(source="google_trends", limit=20)
+    """
+    service = TrendCollectorService()
+
+    if source == "naver":
+        return service.naver_collector.collect_trends(limit=limit)
+    elif source == "google_trends":
+        return service.google_collector.collect_trends(limit=limit, region=region)
+    elif source == "youtube":
+        return service.youtube_collector.collect_trends(limit=limit, region_code=region)
+    else:
+        logger.error(f"Unknown source: {source}")
+        return []
+
+
+def get_stored_trends(
+    limit: int = 10,
+    source: str = None,
+    days: int = 1
+) -> List[TrendKeyword]:
+    """
+    저장된 트렌드를 조회합니다.
+
+    Args:
+        limit: 조회할 개수
+        source: 소스 필터 (선택)
+        days: 조회할 일수
+
+    Returns:
+        List[TrendKeyword]: 트렌드 리스트
+
+    Example:
+        >>> trends = get_stored_trends(limit=20, days=7)
+    """
+    service = TrendCollectorService()
+    return service.get_trends_from_db(
+        limit=limit,
+        source=source,
+        days=days
+    )
+
+
+def get_trend_statistics(trends: List[TrendKeyword]) -> Dict[str, Any]:
+    """
+    트렌드 통계를 조회합니다.
+
+    Args:
+        trends: 트렌드 리스트
+
+    Returns:
+        Dict[str, Any]: 통계 정보
+
+    Example:
+        >>> trends = collect_trends()
+        >>> stats = get_trend_statistics(trends)
+        >>> print(stats["total_keywords"])
+    """
+    service = TrendCollectorService()
+    return service.score_calculator.get_keyword_statistics(trends)
+
+
+# 편의 함수
+def quick_collect(limit: int = 5) -> List[str]:
+    """
+    빠르게 상위 키워드만 수집합니다 (문자열 리스트 반환).
+
+    Args:
+        limit: 수집할 키워드 수
+
+    Returns:
+        List[str]: 키워드 리스트
+
+    Example:
+        >>> keywords = quick_collect(limit=5)
+        >>> print(keywords)
+        ['AI', 'ChatGPT', '블로그', ...]
+    """
+    trends = collect_trends(limit=limit, save_to_db=False, min_source_count=1)
+    return [trend.keyword for trend in trends]
