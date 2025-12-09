@@ -339,3 +339,4 @@ class ChromaDBConnection:
 # 전역 인스턴스
 db = DatabaseConnection()
 chroma_db = ChromaDBConnection() if CHROMADB_AVAILABLE else None
+

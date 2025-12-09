@@ -151,3 +151,4 @@ except Exception as e:
         console_output=True,
     )
     default_logger.warning(f"Failed to load settings for logger: {e}")
+

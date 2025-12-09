@@ -74,10 +74,31 @@ class TrendCollectorService:
 
             # Google Trends Trending Now (실시간 급상승 검색어)
             try:
-                google_trending = self.google_collector.get_trending_searches(
+                google_trending_raw = self.google_collector.get_trending_searches(
                     limit=limit_per_source,
                     region=region
                 )
+                # 딕셔너리를 TrendKeyword 객체로 변환
+                google_trending = []
+                for idx, item in enumerate(google_trending_raw, 1):
+                    if isinstance(item, dict):
+                        trend = TrendKeyword(
+                            keyword=item.get("keyword", ""),
+                            score=item.get("search_count", 0) or (limit_per_source - idx + 1) / limit_per_source * 100,
+                            source="google_trending_now",
+                            collected_at=datetime.now(),
+                            metadata={
+                                "rank": idx,
+                                "type": "trending",
+                                "search_count": item.get("search_count", 0),
+                                "articles_count": item.get("articles_count", 0),
+                                "sources": ["google_trending_now"],
+                                "source_count": 1
+                            }
+                        )
+                        google_trending.append(trend)
+                    else:
+                        google_trending.append(item)
                 trends_by_source["google_trending_now"] = google_trending
                 logger.info(f"Collected {len(google_trending)} trending searches from Google")
             except Exception as e:
@@ -184,6 +205,15 @@ class TrendCollectorService:
 
         # 종합 점수 계산
         all_trends = self.score_calculator.calculate_scores(trends_by_source)
+        
+        if not all_trends:
+            logger.warning("No trends calculated. Check if any sources returned data.")
+            return []
+
+        # min_source_count가 1이면 각 소스별로 5개씩 표시
+        if min_source_count == 1:
+            logger.info("min_source_count=1, returning 5 trends from each source")
+            return self._get_top_trends_by_source(trends_by_source, per_source=5)
 
         # 상위 트렌드 선택
         top_trends = self.score_calculator.get_top_keywords(
@@ -192,8 +222,90 @@ class TrendCollectorService:
             min_source_count=min_source_count
         )
 
+        # 필터링 결과가 없을 때, 각 소스별로 상위 5개씩 반환
+        # (최소 출처 수가 높아서 공통 키워드가 없는 경우)
+        if not top_trends and all_trends:
+            logger.info(
+                f"No trends passed the filter (min_source_count >= {min_source_count}). "
+                f"Returning top 5 trends from each source instead."
+            )
+            return self._get_top_trends_by_source(trends_by_source, per_source=5)
+
         logger.info(f"Ranked {len(top_trends)} trends")
         return top_trends
+
+    def _get_top_trends_by_source(
+        self,
+        trends_by_source: Dict[str, List],
+        per_source: int = 5
+    ) -> List[TrendKeyword]:
+        """
+        각 소스별로 상위 N개씩 트렌드를 반환합니다.
+
+        Args:
+            trends_by_source: 소스별 트렌드 딕셔너리 (TrendKeyword 객체 또는 딕셔너리)
+            per_source: 소스당 반환할 트렌드 수
+
+        Returns:
+            List[TrendKeyword]: 소스별 상위 트렌드 리스트
+        """
+        result_trends = []
+        
+        # 각 소스별 데이터 수 확인
+        source_counts = {source: len(trends) for source, trends in trends_by_source.items() if trends}
+        logger.info(f"Source data counts: {source_counts}")
+        
+        for source, trends in trends_by_source.items():
+            if not trends:
+                logger.debug(f"No trends from {source}")
+                continue
+            
+            # 각 소스별로 상위 N개 선택
+            top_from_source = trends[:per_source]
+            logger.debug(f"Processing {len(top_from_source)} trends from {source} (total: {len(trends)})")
+            
+            # 딕셔너리 형태인 경우 TrendKeyword 객체로 변환
+            for trend in top_from_source:
+                try:
+                    if isinstance(trend, dict):
+                        # 딕셔너리를 TrendKeyword 객체로 변환
+                        keyword = trend.get("keyword", "")
+                        if not keyword:
+                            continue
+                            
+                        trend_obj = TrendKeyword(
+                            keyword=keyword,
+                            score=trend.get("score", trend.get("search_count", 0)),
+                            source=source,
+                            collected_at=datetime.now(),
+                            metadata={
+                                "rank": trend.get("rank", 0),
+                                "type": "realtime" if "realtime" in source else "trending",
+                                "sources": [source],  # 출처 정보 추가
+                                "source_count": 1
+                            }
+                        )
+                        result_trends.append(trend_obj)
+                    else:
+                        # 이미 TrendKeyword 객체인 경우
+                        # metadata에 sources 정보가 없으면 추가
+                        if not hasattr(trend, 'metadata') or not isinstance(trend.metadata, dict):
+                            trend.metadata = {}
+                        if "sources" not in trend.metadata or not trend.metadata["sources"]:
+                            trend.metadata["sources"] = [source]
+                            trend.metadata["source_count"] = 1
+                        result_trends.append(trend)
+                except Exception as e:
+                    logger.warning(f"Error processing trend from {source}: {e}")
+                    continue
+            
+            logger.debug(f"Added {len([t for t in result_trends if (isinstance(t, TrendKeyword) and t.source == source) or (isinstance(t, dict) and t.get('source') == source)])} trends from {source}")
+
+        # 점수순으로 정렬
+        result_trends.sort(key=lambda x: x.score if hasattr(x, 'score') else x.get('score', 0), reverse=True)
+        
+        logger.info(f"Returned {len(result_trends)} trends from {len([s for s in trends_by_source.values() if s])} sources")
+        return result_trends
 
     def save_trends_to_db(self, trends: List[TrendKeyword]) -> int:
         """
@@ -335,3 +447,4 @@ class TrendCollectorService:
 
         logger.info(f"=== Trend Collection Complete: {len(trends)} trends ===")
         return trends
+

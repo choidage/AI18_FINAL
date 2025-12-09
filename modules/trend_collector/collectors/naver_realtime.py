@@ -11,11 +11,10 @@ import time
 import random
 
 try:
-    import requests
-    from bs4 import BeautifulSoup
-    REQUESTS_AVAILABLE = True
+    from playwright.sync_api import sync_playwright
+    PLAYWRIGHT_AVAILABLE = True
 except ImportError:
-    REQUESTS_AVAILABLE = False
+    PLAYWRIGHT_AVAILABLE = False
 
 from core.logging.logger import get_logger
 from core.schemas.models import TrendKeyword
@@ -25,36 +24,50 @@ logger = get_logger(__name__)
 
 
 class NaverRealtimeCollector:
-    """네이버 실시간 검색어 크롤러 (시그널 기반)"""
+    """네이버 실시간 검색어 크롤러 (시그널 기반, Playwright 사용)"""
 
-    def __init__(self):
-        """초기화"""
-        if not REQUESTS_AVAILABLE:
-            logger.warning("requests or beautifulsoup4 not installed")
-
-        # 사람처럼 보이기 위한 User-Agent
-        self.headers = {
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-            "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-            "Accept-Encoding": "gzip, deflate, br",
-            "Connection": "keep-alive",
-            "Upgrade-Insecure-Requests": "1"
-        }
-
-        self.session = requests.Session() if REQUESTS_AVAILABLE else None
-
-    def _human_delay(self, min_sec: float = 1.0, max_sec: float = 3.0):
+    def __init__(self, headless: bool = True):
         """
-        사람처럼 랜덤 딜레이를 추가합니다.
-
+        초기화
+        
         Args:
-            min_sec: 최소 딜레이 (초)
-            max_sec: 최대 딜레이 (초)
+            headless: 브라우저를 백그라운드에서 실행할지 여부
         """
-        delay = random.uniform(min_sec, max_sec)
-        logger.debug(f"Human delay: {delay:.2f}s")
-        time.sleep(delay)
+        if not PLAYWRIGHT_AVAILABLE:
+            logger.warning("playwright not installed. Install with: pip install playwright && playwright install chromium")
+        
+        self.headless = headless
+        self.playwright = None
+        self.browser = None
+        self.page = None
+
+    def _start_browser(self):
+        """브라우저 시작"""
+        if not PLAYWRIGHT_AVAILABLE:
+            return False
+        
+        try:
+            self.playwright = sync_playwright().start()
+            self.browser = self.playwright.chromium.launch(headless=self.headless)
+            self.page = self.browser.new_page()
+            logger.debug("Browser started successfully")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to start browser: {e}")
+            return False
+
+    def _close_browser(self):
+        """브라우저 종료"""
+        try:
+            if self.page:
+                self.page.close()
+            if self.browser:
+                self.browser.close()
+            if self.playwright:
+                self.playwright.stop()
+            logger.debug("Browser closed")
+        except Exception as e:
+            logger.error(f"Failed to close browser: {e}")
 
     @retry_on_failure(max_retries=3, delay=2.0)
     def collect_trends(self, limit: int = 20) -> List[TrendKeyword]:
@@ -67,89 +80,197 @@ class NaverRealtimeCollector:
         Returns:
             List[TrendKeyword]: 트렌드 키워드 리스트
         """
-        if not REQUESTS_AVAILABLE or not self.session:
-            logger.warning("requests not available, returning empty list")
+        if not PLAYWRIGHT_AVAILABLE:
+            logger.warning("playwright not available, returning empty list")
             return []
 
         logger.info("Collecting realtime trends from Signal (Naver-based)...")
 
         try:
-            # 시그널 실시간 검색어 (네이버 데이터 기반)
+            # 브라우저 시작
+            if not self._start_browser():
+                return []
+
+            # 시그널 실시간 검색어 페이지
             url = "https://signal.bz/news"
 
-            # 사람처럼 천천히 접근
-            self._human_delay(1.0, 2.0)
+            # 페이지 로드
+            self.page.goto(url, wait_until="networkidle", timeout=30000)
+            
+            # JavaScript 렌더링 대기 (최대 5초)
+            self.page.wait_for_timeout(3000)
 
-            response = self.session.get(url, headers=self.headers, timeout=10)
-            response.raise_for_status()
+            # 실시간 검색어 요소가 로드될 때까지 대기
+            # 여러 선택자 시도
+            keyword_elements = None
+            
+            selectors = [
+                '.keyword-item',
+                '.keyword',
+                '[class*="keyword"]',
+                '[class*="rank"]',
+                'li a',
+                '.list-item',
+                'a[href*="/news/"]'
+            ]
 
-            # HTML 파싱
-            soup = BeautifulSoup(response.text, 'html.parser')
+            for selector in selectors:
+                try:
+                    self.page.wait_for_selector(selector, timeout=2000)
+                    keyword_elements = self.page.query_selector_all(selector)
+                    if keyword_elements:
+                        logger.debug(f"Found elements with selector: {selector}")
+                        break
+                except:
+                    continue
 
-            # 실시간 검색어 추출
-            # 시그널의 HTML 구조에 맞게 여러 선택자 시도
-            trend_keywords = []
-
-            # 시도 1: 리스트 기반 선택자
-            keyword_elements = (
-                soup.select('.realtime_keyword li a') or
-                soup.select('.rank_list li a') or
-                soup.select('.keyword_list li') or
-                soup.select('li.keyword_item') or
-                soup.select('.live_keyword li')
-            )
-
-            # 시도 2: div 기반 선택자
             if not keyword_elements:
-                keyword_elements = (
-                    soup.select('div.keyword') or
-                    soup.select('.realtime_area a') or
-                    soup.find_all('a', class_='keyword')
-                )
-
-            # 시도 3: 일반 링크에서 추출
-            if not keyword_elements:
-                # signal.bz의 실제 구조를 찾기 위해 넓은 범위 검색
-                keyword_elements = soup.find_all('a', href=lambda x: x and '/news/' in x)[:limit]
+                # 페이지의 모든 텍스트 링크에서 키워드 추출 시도
+                all_links = self.page.query_selector_all('a')
+                keyword_elements = [link for link in all_links if link.inner_text().strip()]
 
             if not keyword_elements:
                 logger.warning("Could not find Signal keyword elements")
+                # 디버깅을 위해 페이지 HTML 일부 확인
+                page_content = self.page.content()
+                logger.debug(f"Page content length: {len(page_content)}")
+                self._close_browser()
                 return []
 
-            for idx, elem in enumerate(keyword_elements[:limit], 1):
-                # 키워드 텍스트 추출
-                keyword_text = elem.get_text(strip=True)
+            trend_keywords = []
+            seen_keywords = set()
+            import re
 
-                # 빈 문자열이나 너무 짧은 키워드 제외
-                if not keyword_text or len(keyword_text) < 2:
+            def parse_combined_keywords(text: str) -> List[tuple]:
+                """
+                연속된 키워드를 파싱하여 개별 키워드로 분리
+                예: "1김혜경 여사, 주한대사와 김장2비트코인 반감기 랠리 종료3동덕여대 공학전환 반대 수용하라"
+                -> [(1, "김혜경 여사, 주한대사와 김장"), (2, "비트코인 반감기 랠리 종료"), ...]
+                """
+                keywords = []
+                # 패턴: 숫자로 시작하는 키워드들 (숫자 바로 뒤에 한글이나 공백이 오는 경우)
+                # 예: "1김혜경 여사, 주한대사와 김장2비트코인 반감기 랠리 종료3동덕여대 공학전환 반대 수용하라"
+                # 또는 "1위 김혜경 여사2위 비트코인 반감기"
+                
+                # 먼저 "1위", "2위" 형식 확인
+                pattern_with_rank = r'(\d+)위\s+([^0-9]+?)(?=\d+위|$)'
+                matches = re.finditer(pattern_with_rank, text)
+                found = False
+                
+                for match in matches:
+                    found = True
+                    rank = int(match.group(1))
+                    keyword = match.group(2).strip()
+                    if keyword and len(keyword) >= 2:
+                        keywords.append((rank, keyword))
+                
+                # "1위" 형식이 없으면 숫자 바로 뒤에 키워드가 오는 형식 확인
+                if not found:
+                    pattern_direct = r'(\d+)([가-힣\s,]+?)(?=\d+|$)'
+                    matches = re.finditer(pattern_direct, text)
+                    
+                    for match in matches:
+                        rank = int(match.group(1))
+                        keyword = match.group(2).strip()
+                        if keyword and len(keyword) >= 2:
+                            keywords.append((rank, keyword))
+                
+                # 패턴이 매치되지 않으면 전체 텍스트를 하나의 키워드로 처리
+                if not keywords:
+                    # 순위 정보만 제거
+                    cleaned = re.sub(r'^\d+위\s*', '', text).strip()
+                    cleaned = re.sub(r'^\d+\.\s*', '', cleaned).strip()
+                    if cleaned and len(cleaned) >= 2:
+                        keywords.append((1, cleaned))
+                
+                return keywords
+
+            for idx, elem in enumerate(keyword_elements[:limit * 2], 1):
+                try:
+                    keyword_text = elem.inner_text().strip()
+                    
+                    # 빈 문자열이나 너무 짧은 키워드 제외
+                    if not keyword_text or len(keyword_text) < 2:
+                        continue
+
+                    # 연속된 키워드 파싱
+                    parsed_keywords = parse_combined_keywords(keyword_text)
+                    
+                    # 파싱된 키워드가 여러 개면 각각을 개별 트렌드로 추가
+                    if len(parsed_keywords) > 1:
+                        for rank, keyword in parsed_keywords:
+                            # 중복 제거
+                            if keyword in seen_keywords:
+                                continue
+                            seen_keywords.add(keyword)
+                            
+                            # 점수 계산 (순위 기반, 상위일수록 높은 점수)
+                            score = (6 - rank) / 5 * 100  # 1위=100점, 5위=20점
+                            
+                            trend = TrendKeyword(
+                                keyword=keyword,
+                                score=score,
+                                source="naver_realtime",
+                                collected_at=datetime.now(),
+                                metadata={
+                                    "rank": rank,
+                                    "type": "realtime",
+                                    "source_site": "signal.bz"
+                                }
+                            )
+                            trend_keywords.append(trend)
+                            
+                            if len(trend_keywords) >= limit:
+                                break
+                    else:
+                        # 단일 키워드인 경우
+                        keyword = parsed_keywords[0][1] if parsed_keywords else keyword_text
+                        
+                        # 중복 제거
+                        if keyword in seen_keywords:
+                            continue
+                        seen_keywords.add(keyword)
+                        
+                        # 순위 정보 제거 (다양한 패턴)
+                        keyword = re.sub(r'^\d+위\s*', '', keyword)
+                        keyword = re.sub(r'^\d+\.\s*', '', keyword)
+                        keyword = keyword.strip()
+                        
+                        if not keyword or len(keyword) < 2:
+                            continue
+                        
+                        # 특수 문자 정리
+                        keyword = keyword.replace('\n', '').replace('\t', '').strip()
+                        
+                        # 점수 계산 (순위 기반)
+                        score = (limit - len(trend_keywords)) / limit * 100
+                        
+                        trend = TrendKeyword(
+                            keyword=keyword,
+                            score=score,
+                            source="naver_realtime",
+                            collected_at=datetime.now(),
+                            metadata={
+                                "rank": len(trend_keywords) + 1,
+                                "type": "realtime",
+                                "source_site": "signal.bz"
+                            }
+                        )
+                        trend_keywords.append(trend)
+
+                    if len(trend_keywords) >= limit:
+                        break
+
+                except Exception as e:
+                    logger.debug(f"Error processing element {idx}: {e}")
                     continue
 
-                # 순위 정보가 포함되어 있으면 제거 (예: "1. 키워드")
-                if '.' in keyword_text and keyword_text.split('.')[0].isdigit():
-                    keyword_text = keyword_text.split('.', 1)[-1].strip()
-
-                # 점수 계산 (순위 기반)
-                score = (limit - idx + 1) / limit * 100
-
-                trend = TrendKeyword(
-                    keyword=keyword_text,
-                    score=score,
-                    source="naver_realtime",
-                    collected_at=datetime.now(),
-                    metadata={
-                        "rank": idx,
-                        "type": "realtime",
-                        "source_site": "signal.bz"
-                    }
-                )
-                trend_keywords.append(trend)
+            self._close_browser()
 
             logger.info(f"Collected {len(trend_keywords)} realtime trends from Signal (Naver-based)")
             return trend_keywords
 
-        except requests.RequestException as e:
-            logger.error(f"Failed to collect Signal trends: {e}")
-            return []
         except Exception as e:
-            logger.error(f"Unexpected error collecting Signal trends: {e}")
+            logger.error(f"Failed to collect Signal trends: {e}")
+            self._close_browser()
             return []

@@ -139,3 +139,4 @@ settings = Settings()
 
 # 애플리케이션 시작 시 디렉토리 생성
 settings.ensure_directories()
+

@@ -77,7 +77,7 @@ def main():
         # 수집 옵션
         st.markdown("#### 수집 옵션")
         limit = st.slider("키워드 수집 개수", min_value=5, max_value=20, value=10, step=1)
-        min_source_count = st.slider("최소 출처 수", min_value=1, max_value=3, value=2, step=1)
+        min_source_count = st.slider("최소 출처 수", min_value=1, max_value=3, value=1, step=1)
         region = st.selectbox("지역 코드", ["KR", "US", "JP"], index=0)
         save_to_db = st.checkbox("데이터베이스 저장", value=False)
 
@@ -97,10 +97,10 @@ def main():
         st.markdown("---")
 
         # 실행 버튼
-        if st.button("🚀 트렌드 수집 실행", type="primary", use_container_width=True):
+        if st.button("🚀 트렌드 수집 실행", type="primary"):
             st.session_state.run_collection = True
 
-        if st.button("⚡ 빠른 수집 (Top 5)", use_container_width=True):
+        if st.button("⚡ 빠른 수집 (Top 5)"):
             st.session_state.run_quick = True
 
     # 메인 컨텐츠
@@ -139,10 +139,50 @@ def main():
                 )
 
                 if trends:
-                    st.success(f"✅ 총 {len(trends)}개의 트렌드 키워드를 수집했습니다!")
+                    # min_source_count가 1일 때는 필터링 없이 모든 트렌드 표시
+                    # min_source_count > 1일 때만 각 소스별 표시 메시지 표시
+                    if min_source_count > 1:
+                        # trends의 source를 확인하여 "aggregated"가 아닌 경우 각 소스별 표시로 판단
+                        has_multiple_sources = any(
+                            trend.source != "aggregated" 
+                            for trend in trends[:min(5, len(trends))]
+                        )
+                        
+                        if has_multiple_sources:
+                            st.info(
+                                f"ℹ️ `최소 출처 수`가 {min_source_count}로 설정되어 있어, "
+                                f"여러 소스에서 공통으로 나타난 키워드가 없습니다.\n\n"
+                                f"**대신 각 소스별로 상위 5개씩 총 {len(trends)}개의 트렌드를 표시합니다.**"
+                            )
+                        else:
+                            st.success(f"✅ 총 {len(trends)}개의 트렌드 키워드를 수집했습니다!")
+                    else:
+                        st.success(f"✅ 총 {len(trends)}개의 트렌드 키워드를 수집했습니다!")
                     display_trends(trends)
                 else:
-                    st.warning("⚠️ 수집된 트렌드가 없습니다. API 키를 확인하세요.")
+                    # 필터링으로 인한 빈 결과인지 확인
+                    if min_source_count > 1:
+                        st.warning(
+                            f"⚠️ 수집된 트렌드가 없습니다.\n\n"
+                            f"**원인**: `최소 출처 수`가 {min_source_count}로 설정되어 있어, "
+                            f"여러 소스에서 공통으로 나타난 키워드만 선택됩니다.\n\n"
+                            f"**참고**: 필터링 결과가 없을 때는 각 소스별로 상위 5개씩 자동으로 표시됩니다.\n"
+                            f"하지만 현재 수집된 데이터가 없거나 모든 소스에서 데이터를 가져오지 못했습니다.\n\n"
+                            f"**해결 방법**:\n"
+                            f"- API 키가 올바르게 설정되어 있는지 확인하세요\n"
+                            f"- 네트워크 연결을 확인하세요\n"
+                            f"- `최소 출처 수`를 1로 낮춰보세요 (현재: {min_source_count})"
+                        )
+                    else:
+                        st.warning(
+                            "⚠️ 수집된 트렌드가 없습니다.\n\n"
+                            "**가능한 원인**:\n"
+                            "- API 키가 설정되지 않았거나 유효하지 않음\n"
+                            "- 네트워크 연결 문제\n"
+                            "- 수집 소스에서 데이터를 가져오지 못함\n\n"
+                            "**확인 사항**:\n"
+                            "- `.env` 파일에 `SERPAPI_API_KEY`가 올바르게 설정되어 있는지 확인하세요"
+                        )
 
             except Exception as e:
                 st.error(f"❌ 오류 발생: {str(e)}")
@@ -175,7 +215,15 @@ def main():
                         emoji = source_emoji.get(trend.source, "❓")
                         st.markdown(f"**{idx}.** `{trend.keyword}` {emoji} *{trend.source}*")
                 else:
-                    st.warning("⚠️ 수집된 키워드가 없습니다.")
+                    st.warning(
+                        "⚠️ 수집된 키워드가 없습니다.\n\n"
+                        "**가능한 원인**:\n"
+                        "- API 키가 설정되지 않았거나 유효하지 않음\n"
+                        "- 네트워크 연결 문제\n"
+                        "- 수집 소스에서 데이터를 가져오지 못함\n\n"
+                        "**확인 사항**:\n"
+                        "- `.env` 파일에 `SERPAPI_API_KEY`가 올바르게 설정되어 있는지 확인하세요"
+                    )
 
             except Exception as e:
                 st.error(f"❌ 오류 발생: {str(e)}")
@@ -226,13 +274,31 @@ def display_trends(trends):
         st.warning("표시할 트렌드가 없습니다.")
         return
 
+    # 소스 이름 매핑 함수
+    def format_source_name(source_list):
+        """소스 리스트를 읽기 쉬운 형식으로 변환"""
+        if not source_list:
+            return "알 수 없음"
+        
+        source_map = {
+            "naver": "네이버",
+            "google_trends": "구글",
+            "google_trending_now": "구글 트렌딩",
+            "youtube": "유튜브",
+            "naver_realtime": "네이버 실시간",
+            "daum_realtime": "다음 실시간"
+        }
+        
+        formatted = [source_map.get(s, s) for s in source_list]
+        return ", ".join(formatted)
+    
     # DataFrame 생성
     df = pd.DataFrame([
         {
             "순위": idx + 1,
             "키워드": trend.keyword,
             "점수": round(trend.score, 2),
-            "출처": trend.source,
+            "출처": format_source_name(trend.metadata.get("sources", [])) if trend.metadata and isinstance(trend.metadata, dict) else trend.source,
             "수집시간": trend.collected_at.strftime("%H:%M:%S"),
             "출처수": trend.metadata.get("source_count", 1) if trend.metadata else 1
         }
@@ -258,32 +324,54 @@ def display_trends(trends):
                 return 'background-color: #CD7F32'  # Bronze
             return ''
 
-        styled_df = top10.style.applymap(
+        styled_df = top10.style.map(
             color_rank,
             subset=['순위']
         ).format({
             '점수': '{:.2f}'
         })
 
-        st.dataframe(styled_df, use_container_width=True, height=400)
+        st.dataframe(styled_df, width='stretch', height=400)
 
         # 출처별 통계
         st.markdown("### 📊 출처별 통계")
-        col1, col2, col3 = st.columns(3)
+        col1, col2, col3, col4 = st.columns(4)
 
-        source_counts = df['출처'].value_counts()
+        # 출처별 개수 계산 (metadata의 sources 또는 source 필드에서 추출)
+        source_counter = {}
+        for trend in trends:
+            # metadata의 sources 사용
+            if hasattr(trend, 'metadata') and isinstance(trend.metadata, dict):
+                sources = trend.metadata.get("sources", [])
+                if sources:
+                    for source in sources:
+                        source_counter[source] = source_counter.get(source, 0) + 1
+                else:
+                    # sources가 없으면 source 필드 사용
+                    source = getattr(trend, 'source', None)
+                    if source:
+                        source_counter[source] = source_counter.get(source, 0) + 1
+            else:
+                # metadata가 없으면 source 필드 사용
+                source = getattr(trend, 'source', None)
+                if source:
+                    source_counter[source] = source_counter.get(source, 0) + 1
 
         with col1:
-            naver_count = source_counts.get('naver', 0)
-            st.metric("Naver", f"{naver_count}개")
+            naver_count = source_counter.get('naver', 0) + source_counter.get('naver_realtime', 0)
+            st.metric("네이버", f"{naver_count}개")
 
         with col2:
-            google_count = source_counts.get('google_trends', 0)
-            st.metric("Google Trends", f"{google_count}개")
+            google_count = source_counter.get('google_trends', 0) + source_counter.get('google_trending_now', 0)
+            st.metric("구글", f"{google_count}개")
 
         with col3:
-            youtube_count = source_counts.get('youtube', 0)
-            st.metric("YouTube", f"{youtube_count}개")
+            youtube_count = source_counter.get('youtube', 0)
+            st.metric("유튜브", f"{youtube_count}개")
+        
+        with col4:
+            daum_count = source_counter.get('daum_realtime', 0)
+            st.metric("다음", f"{daum_count}개")
 
     with tab2:
         st.markdown("### 📈 점수 분포")
@@ -297,13 +385,16 @@ def display_trends(trends):
             title='Top 15 키워드별 점수',
             labels={'점수': '트렌드 점수', '키워드': '키워드'},
             color_discrete_map={
-                'naver': '#2DB400',
-                'google_trends': '#4285F4',
-                'youtube': '#FF0000'
+                '네이버': '#2DB400',
+                '구글': '#4285F4',
+                '구글 트렌딩': '#4285F4',
+                '유튜브': '#FF0000',
+                '다음 실시간': '#FF6600',
+                '네이버 실시간': '#2DB400'
             }
         )
         fig1.update_layout(xaxis_tickangle=-45)
-        st.plotly_chart(fig1, use_container_width=True)
+        st.plotly_chart(fig1, width='stretch')
 
         # 출처별 분포 파이 차트
         st.markdown("### 🥧 출처별 분포")
@@ -313,12 +404,15 @@ def display_trends(trends):
             title='트렌드 출처 분포',
             color='출처',
             color_discrete_map={
-                'naver': '#2DB400',
-                'google_trends': '#4285F4',
-                'youtube': '#FF0000'
+                '네이버': '#2DB400',
+                '구글': '#4285F4',
+                '구글 트렌딩': '#4285F4',
+                '유튜브': '#FF0000',
+                '다음 실시간': '#FF6600',
+                '네이버 실시간': '#2DB400'
             }
         )
-        st.plotly_chart(fig2, use_container_width=True)
+        st.plotly_chart(fig2, width='stretch')
 
     with tab3:
         st.markdown("### 🔍 키워드 상세 정보")
@@ -338,7 +432,19 @@ def display_trends(trends):
                 st.markdown("#### 기본 정보")
                 st.markdown(f"**키워드**: `{selected_trend.keyword}`")
                 st.markdown(f"**점수**: {selected_trend.score:.2f}")
-                st.markdown(f"**출처**: {selected_trend.source}")
+                
+                # 출처 정보 표시 (metadata의 sources 사용)
+                if selected_trend.metadata and isinstance(selected_trend.metadata, dict):
+                    sources = selected_trend.metadata.get("sources", [])
+                    if sources:
+                        source_names = format_source_name(sources)
+                        st.markdown(f"**출처**: {source_names}")
+                        st.markdown(f"**출처 수**: {len(sources)}개")
+                    else:
+                        st.markdown(f"**출처**: {selected_trend.source}")
+                else:
+                    st.markdown(f"**출처**: {selected_trend.source}")
+                
                 st.markdown(f"**수집 시간**: {selected_trend.collected_at.strftime('%Y-%m-%d %H:%M:%S')}")
 
             with col2:
@@ -351,7 +457,7 @@ def display_trends(trends):
 
     with tab4:
         st.markdown("### 📁 원본 데이터 (DataFrame)")
-        st.dataframe(df, use_container_width=True, height=500)
+        st.dataframe(df, width='stretch', height=500)
 
         # CSV 다운로드
         csv = df.to_csv(index=False).encode('utf-8-sig')

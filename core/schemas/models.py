@@ -267,3 +267,4 @@ class RAGContext:
         combined = list(zip(self.documents, self.sources, self.relevance_scores))
         sorted_combined = sorted(combined, key=lambda x: x[2], reverse=True)
         return sorted_combined[:n]
+

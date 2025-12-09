@@ -3,3 +3,4 @@
 collect→verify→generate→humanize→quality→publish 순서로 전체 프로세스를 조립합니다.
 """
 
+

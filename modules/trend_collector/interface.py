@@ -156,3 +156,4 @@ def quick_collect(limit: int = 5) -> List[TrendKeyword]:
     # 실시간 검색어 모드로 수집 (use_realtime=True는 기본값)
     trends = collect_trends(limit=limit, save_to_db=False, min_source_count=1)
     return trends
+

@@ -64,37 +64,63 @@ class TrendScoreCalculator:
         for source, trends in trends_by_source.items():
             weight = self._get_weight(source)
 
-            for trend in trends:
-                keyword = trend.keyword.lower()  # 대소문자 무시
+            for idx, trend in enumerate(trends):
+                # 딕셔너리인지 TrendKeyword 객체인지 확인
+                if isinstance(trend, dict):
+                    keyword = trend.get("keyword", "").lower()  # 대소문자 무시
+                    # 딕셔너리에서 점수 추출 (없으면 순위 기반 점수 계산)
+                    if "score" in trend:
+                        score = trend["score"]
+                    elif "search_count" in trend:
+                        # search_count를 점수로 사용 (정규화 필요)
+                        score = min(trend["search_count"] / 100, 100)  # 최대 100점으로 제한
+                    else:
+                        # 순위 기반 점수 계산 (상위일수록 높은 점수)
+                        score = (len(trends) - idx) / len(trends) * 100 if trends else 0
+                    
+                    metadata = trend.get("metadata", {})
+                    rank = metadata.get("rank", 0) if metadata else trend.get("rank", idx + 1)
+                    original_keyword = trend.get("keyword", "")
+                else:
+                    # TrendKeyword 객체인 경우
+                    keyword = trend.keyword.lower()  # 대소문자 무시
+                    score = trend.score
+                    metadata = trend.metadata if hasattr(trend, 'metadata') else {}
+                    rank = metadata.get("rank", 0) if isinstance(metadata, dict) else (idx + 1)
+                    original_keyword = trend.keyword
+
+                if not keyword:
+                    continue
 
                 if keyword not in keyword_scores:
                     keyword_scores[keyword] = {
-                        "keyword": trend.keyword,  # 원본 키워드 보존
+                        "keyword": original_keyword,  # 원본 키워드 보존
                         "total_score": 0,
                         "sources": [],
                         "metadata": {}
                     }
 
                 # 가중치 적용 점수
-                weighted_score = trend.score * weight
+                weighted_score = score * weight
 
                 keyword_scores[keyword]["total_score"] += weighted_score
                 keyword_scores[keyword]["sources"].append(source)
                 keyword_scores[keyword]["metadata"][source] = {
-                    "score": trend.score,
-                    "rank": trend.metadata.get("rank", 0)
+                    "score": score,
+                    "rank": rank
                 }
 
         # TrendKeyword 객체로 변환
         result_trends = []
         for data in keyword_scores.values():
+            source_count = len(data["sources"])
             trend = TrendKeyword(
                 keyword=data["keyword"],
                 score=data["total_score"],
                 source="aggregated",
                 metadata={
                     "sources": data["sources"],
-                    "source_count": len(data["sources"]),
+                    "source_count": source_count,
                     **data["metadata"]
                 }
             )
@@ -102,6 +128,18 @@ class TrendScoreCalculator:
 
         # 점수순 정렬
         result_trends.sort(key=lambda x: x.score, reverse=True)
+
+        # 디버깅: 상위 3개 트렌드의 source_count 확인
+        if result_trends:
+            sample_trends = result_trends[:3]
+            for trend in sample_trends:
+                source_count = trend.metadata.get("source_count", "N/A") if isinstance(trend.metadata, dict) else "N/A"
+                logger.debug(
+                    f"Sample trend: {trend.keyword}, "
+                    f"score={trend.score:.2f}, "
+                    f"source_count={source_count}, "
+                    f"sources={trend.metadata.get('sources', []) if isinstance(trend.metadata, dict) else []}"
+                )
 
         logger.info(f"Calculated scores for {len(result_trends)} unique keywords")
         return result_trends
@@ -123,11 +161,56 @@ class TrendScoreCalculator:
         Returns:
             List[TrendKeyword]: 상위 키워드 리스트
         """
+        if not trends:
+            logger.warning("No trends provided to get_top_keywords")
+            return []
+
         # 최소 소스 개수 필터링
-        filtered_trends = [
-            trend for trend in trends
-            if trend.metadata.get("source_count", 0) >= min_source_count
-        ]
+        filtered_trends = []
+        filtered_out_count = 0
+        
+        for trend in trends:
+            # metadata가 딕셔너리인지 확인하고 안전하게 접근
+            if hasattr(trend, 'metadata') and isinstance(trend.metadata, dict):
+                source_count = trend.metadata.get("source_count", 0)
+                sources = trend.metadata.get("sources", [])
+            else:
+                # metadata가 없거나 딕셔너리가 아닌 경우, sources 리스트 길이로 판단
+                sources = trend.metadata.get("sources", []) if isinstance(trend.metadata, dict) else []
+                source_count = len(sources) if isinstance(sources, list) else 1
+            
+            if source_count >= min_source_count:
+                filtered_trends.append(trend)
+            else:
+                filtered_out_count += 1
+                logger.debug(
+                    f"Filtered out: {trend.keyword} "
+                    f"(source_count={source_count} < {min_source_count}, sources={sources})"
+                )
+
+        logger.info(
+            f"Filtered {len(filtered_trends)} trends (from {len(trends)} total, "
+            f"{filtered_out_count} filtered out) "
+            f"with min_source_count >= {min_source_count}"
+        )
+
+        # 필터링 결과가 없을 때 경고
+        if len(filtered_trends) == 0 and len(trends) > 0:
+            # source_count 분포 확인
+            source_count_dist = {}
+            for trend in trends:
+                if hasattr(trend, 'metadata') and isinstance(trend.metadata, dict):
+                    source_count = trend.metadata.get("source_count", 0)
+                else:
+                    sources = trend.metadata.get("sources", []) if isinstance(trend.metadata, dict) else []
+                    source_count = len(sources) if isinstance(sources, list) else 1
+                source_count_dist[source_count] = source_count_dist.get(source_count, 0) + 1
+            
+            logger.warning(
+                f"No trends passed the filter (min_source_count >= {min_source_count}). "
+                f"Source count distribution: {source_count_dist}. "
+                f"Consider lowering min_source_count to 1 to see results."
+            )
 
         # 상위 N개 반환
         return filtered_trends[:top_n]
@@ -184,3 +267,4 @@ class TrendScoreCalculator:
                 if trend.metadata.get("source_count", 0) > 1
             )
         }
+

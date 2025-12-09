@@ -241,3 +241,4 @@ class NaverTrendCollector:
         popularity = min(100, (total_score / 30) * 100)
 
         return popularity
+

@@ -202,3 +202,4 @@ class YouTubeTrendCollector:
                 search_query = f"{category} 인기"
 
         return self.search_videos(search_query, max_results, region_code)
+

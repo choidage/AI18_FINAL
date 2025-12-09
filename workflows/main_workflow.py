@@ -4,3 +4,4 @@
 collect → verify → generate → humanize → quality → publish 순서로 진행됩니다.
 """
 
+

@@ -243,3 +243,4 @@ class GoogleTrendsCollector:
         traffic_score = min(30, traffic / 10000 * 30) if traffic else 0
 
         return rank_score + traffic_score
+
