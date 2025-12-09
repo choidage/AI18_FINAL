@@ -80,6 +80,10 @@ def main():
         min_source_count = st.slider("최소 출처 수", min_value=1, max_value=3, value=2, step=1)
         region = st.selectbox("지역 코드", ["KR", "US", "JP"], index=0)
         save_to_db = st.checkbox("데이터베이스 저장", value=False)
+        use_realtime = st.checkbox("🔥 실시간 검색어 포함", value=False)
+        if use_realtime:
+            st.caption("⚠️ 네이버, Daum 실시간 검색어 크롤링")
+            st.caption("(개인용으로만 사용하세요)")
 
         st.markdown("---")
 
@@ -95,15 +99,15 @@ def main():
 
     with col1:
         st.markdown("### 📈 Google Trends")
-        st.caption("SerpAPI Google Trends")
+        st.caption("SerpAPI Google Trends + Trending Now")
 
     with col2:
         st.markdown("### 🔍 Naver Search")
-        st.caption("SerpAPI Naver Search")
+        st.caption("SerpAPI Naver + 실시간 검색어")
 
     with col3:
         st.markdown("### 🎥 YouTube")
-        st.caption("SerpAPI YouTube Search")
+        st.caption("SerpAPI YouTube Trending")
 
     st.markdown("---")
 
@@ -117,7 +121,8 @@ def main():
                     limit=limit,
                     save_to_db=save_to_db,
                     min_source_count=min_source_count,
-                    region=region
+                    region=region,
+                    use_realtime=use_realtime
                 )
 
                 if trends:
@@ -172,9 +177,11 @@ def main():
             - **키워드 수집 개수**: 각 소스별로 수집할 키워드 수
             - **최소 출처 수**: 여러 소스에서 공통으로 나타난 키워드만 선택
             - **지역 코드**: KR(한국), US(미국), JP(일본)
+            - **실시간 검색어 포함**: 네이버/Daum 실시간 검색어 크롤링 (개인용)
 
             #### 3. 수집 모드
-            - **일반 수집**: 모든 소스(Google Trends, Naver, YouTube)에서 데이터 수집
+            - **일반 수집**: 기본 소스(Google Trends, Naver, YouTube)에서 데이터 수집
+            - **실시간 수집**: 네이버/Daum 실시간 검색어 크롤링 추가 (사람처럼 1-3초 딜레이)
             - **빠른 수집**: 통합 랭킹 Top 5 키워드만 빠르게 수집
 
             #### 4. 데이터 저장

@@ -5,6 +5,8 @@ SerpAPI를 통해 Google Trends 데이터를 수집합니다.
 
 from typing import List, Dict, Any
 from datetime import datetime
+import time
+import random
 
 try:
     from serpapi import GoogleSearch

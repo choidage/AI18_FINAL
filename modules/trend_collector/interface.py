@@ -17,7 +17,8 @@ def collect_trends(
     limit: int = 10,
     save_to_db: bool = True,
     min_source_count: int = 1,
-    region: str = "KR"
+    region: str = "KR",
+    use_realtime: bool = False
 ) -> List[TrendKeyword]:
     """
     트렌드를 수집합니다.
@@ -27,6 +28,7 @@ def collect_trends(
         save_to_db: DB 저장 여부
         min_source_count: 최소 소스 개수 (여러 소스에서 나온 키워드만 선택)
         region: 지역 코드
+        use_realtime: 실시간 검색어 수집 여부 (네이버, Daum 크롤링 포함)
 
     Returns:
         List[TrendKeyword]: 수집된 트렌드 리스트
@@ -36,7 +38,7 @@ def collect_trends(
         >>> for trend in trends:
         ...     print(f"{trend.keyword}: {trend.score}")
     """
-    service = TrendCollectorService()
+    service = TrendCollectorService(use_realtime=use_realtime)
     return service.run(
         limit=limit,
         save_to_db=save_to_db,
@@ -53,7 +55,7 @@ def get_trends_by_source(
     특정 소스에서만 트렌드를 수집합니다.
 
     Args:
-        source: 소스 이름 (naver, google_trends, youtube)
+        source: 소스 이름 (naver, google_trends, youtube, naver_realtime, daum_realtime)
         limit: 수집할 트렌드 수
         region: 지역 코드
 
@@ -63,7 +65,9 @@ def get_trends_by_source(
     Example:
         >>> trends = get_trends_by_source(source="google_trends", limit=20)
     """
-    service = TrendCollectorService()
+    # Realtime sources require use_realtime=True
+    use_realtime = source in ["naver_realtime", "daum_realtime"]
+    service = TrendCollectorService(use_realtime=use_realtime)
 
     if source == "naver":
         return service.naver_collector.collect_trends(limit=limit)
@@ -71,6 +75,10 @@ def get_trends_by_source(
         return service.google_collector.collect_trends(limit=limit, region=region)
     elif source == "youtube":
         return service.youtube_collector.collect_trends(limit=limit, region_code=region)
+    elif source == "naver_realtime":
+        return service.naver_realtime_collector.collect_trends(limit=limit)
+    elif source == "daum_realtime":
+        return service.daum_realtime_collector.collect_trends(limit=limit)
     else:
         logger.error(f"Unknown source: {source}")
         return []
