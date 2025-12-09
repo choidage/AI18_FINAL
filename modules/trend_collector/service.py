@@ -61,46 +61,30 @@ class TrendCollectorService:
         Returns:
             Dict[str, List[TrendKeyword]]: 소스별 트렌드 딕셔너리
         """
-        logger.info(f"Collecting trends from all sources (limit={limit_per_source}, region={region})...")
+        if self.use_realtime:
+            logger.info(f"Collecting REALTIME trending searches only (limit={limit_per_source}, region={region})...")
+        else:
+            logger.info(f"Collecting trends from all sources (limit={limit_per_source}, region={region})...")
 
         trends_by_source = {}
 
-        # 네이버 수집
-        try:
-            naver_trends = self.naver_collector.collect_trends(limit=limit_per_source)
-            trends_by_source["naver"] = naver_trends
-            logger.info(f"Collected {len(naver_trends)} trends from Naver")
-        except Exception as e:
-            logger.error(f"Failed to collect from Naver: {e}")
-            trends_by_source["naver"] = []
-
-        # 구글 트렌드 수집
-        try:
-            google_trends = self.google_collector.collect_trends(
-                limit=limit_per_source,
-                region=region
-            )
-            trends_by_source["google_trends"] = google_trends
-            logger.info(f"Collected {len(google_trends)} trends from Google Trends")
-        except Exception as e:
-            logger.error(f"Failed to collect from Google Trends: {e}")
-            trends_by_source["google_trends"] = []
-
-        # 유튜브 수집
-        try:
-            youtube_trends = self.youtube_collector.collect_trends(
-                limit=limit_per_source,
-                region_code=region
-            )
-            trends_by_source["youtube"] = youtube_trends
-            logger.info(f"Collected {len(youtube_trends)} trends from YouTube")
-        except Exception as e:
-            logger.error(f"Failed to collect from YouTube: {e}")
-            trends_by_source["youtube"] = []
-
-        # 실시간 검색어 수집 (선택적)
         if self.use_realtime:
-            # 네이버 실시간
+            # ========== 실시간 검색어 모드 ==========
+            # 포털에서 제공하는 실시간 인기 검색어만 수집
+
+            # Google Trends Trending Now (실시간 급상승 검색어)
+            try:
+                google_trending = self.google_collector.get_trending_searches(
+                    limit=limit_per_source,
+                    region=region
+                )
+                trends_by_source["google_trending_now"] = google_trending
+                logger.info(f"Collected {len(google_trending)} trending searches from Google")
+            except Exception as e:
+                logger.error(f"Failed to collect Google Trending Now: {e}")
+                trends_by_source["google_trending_now"] = []
+
+            # 네이버 실시간 검색어
             try:
                 naver_realtime = self.naver_realtime_collector.collect_trends(
                     limit=limit_per_source
@@ -111,7 +95,7 @@ class TrendCollectorService:
                 logger.error(f"Failed to collect Naver realtime: {e}")
                 trends_by_source["naver_realtime"] = []
 
-            # Daum 실시간
+            # Daum 실시간 검색어
             try:
                 daum_realtime = self.daum_realtime_collector.collect_trends(
                     limit=limit_per_source
@@ -121,6 +105,55 @@ class TrendCollectorService:
             except Exception as e:
                 logger.error(f"Failed to collect Daum realtime: {e}")
                 trends_by_source["daum_realtime"] = []
+
+            # YouTube 인기 동영상 차트
+            try:
+                youtube_trends = self.youtube_collector.collect_trends(
+                    limit=limit_per_source,
+                    region_code=region
+                )
+                trends_by_source["youtube"] = youtube_trends
+                logger.info(f"Collected {len(youtube_trends)} trending videos from YouTube")
+            except Exception as e:
+                logger.error(f"Failed to collect from YouTube: {e}")
+                trends_by_source["youtube"] = []
+
+        else:
+            # ========== 기존 검색 기반 모드 ==========
+            # 키워드 검색 결과 기반 트렌드 수집
+
+            # 네이버 검색 트렌드
+            try:
+                naver_trends = self.naver_collector.collect_trends(limit=limit_per_source)
+                trends_by_source["naver"] = naver_trends
+                logger.info(f"Collected {len(naver_trends)} trends from Naver")
+            except Exception as e:
+                logger.error(f"Failed to collect from Naver: {e}")
+                trends_by_source["naver"] = []
+
+            # 구글 트렌드 검색
+            try:
+                google_trends = self.google_collector.collect_trends(
+                    limit=limit_per_source,
+                    region=region
+                )
+                trends_by_source["google_trends"] = google_trends
+                logger.info(f"Collected {len(google_trends)} trends from Google Trends")
+            except Exception as e:
+                logger.error(f"Failed to collect from Google Trends: {e}")
+                trends_by_source["google_trends"] = []
+
+            # 유튜브 트렌딩
+            try:
+                youtube_trends = self.youtube_collector.collect_trends(
+                    limit=limit_per_source,
+                    region_code=region
+                )
+                trends_by_source["youtube"] = youtube_trends
+                logger.info(f"Collected {len(youtube_trends)} trends from YouTube")
+            except Exception as e:
+                logger.error(f"Failed to collect from YouTube: {e}")
+                trends_by_source["youtube"] = []
 
         return trends_by_source
 

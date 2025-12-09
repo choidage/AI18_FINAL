@@ -136,6 +136,7 @@ def test_full_collect(use_realtime: bool = False):
                 source_emoji = {
                     "naver": "🔍",
                     "google_trends": "📈",
+                    "google_trending_now": "🌐",
                     "youtube": "🎥",
                     "naver_realtime": "🔥",
                     "daum_realtime": "⚡"
@@ -169,7 +170,10 @@ def test_full_collect(use_realtime: bool = False):
                 emoji = {
                     "naver": "🔍",
                     "google_trends": "📈",
-                    "youtube": "🎥"
+                    "google_trending_now": "🌐",
+                    "youtube": "🎥",
+                    "naver_realtime": "🔥",
+                    "daum_realtime": "⚡"
                 }.get(source, "❓")
                 stats_table.add_row(f"{emoji} {source}", f"{count}개")
 
