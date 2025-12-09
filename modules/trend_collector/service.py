@@ -13,6 +13,8 @@ from core.schemas.models import TrendKeyword
 from modules.trend_collector.collectors.naver import NaverTrendCollector
 from modules.trend_collector.collectors.google_trends import GoogleTrendsCollector
 from modules.trend_collector.collectors.youtube import YouTubeTrendCollector
+from modules.trend_collector.collectors.naver_realtime import NaverRealtimeCollector
+from modules.trend_collector.collectors.daum_realtime import DaumRealtimeCollector
 from modules.trend_collector.ranking.score_calculator import TrendScoreCalculator
 
 logger = get_logger(__name__)
@@ -21,14 +23,28 @@ logger = get_logger(__name__)
 class TrendCollectorService:
     """트렌드 수집 서비스"""
 
-    def __init__(self):
-        """초기화"""
+    def __init__(self, use_realtime: bool = False):
+        """
+        초기화
+
+        Args:
+            use_realtime: 실시간 검색어 수집 사용 여부 (크롤링 포함)
+        """
         self.naver_collector = NaverTrendCollector()
         self.google_collector = GoogleTrendsCollector()
         self.youtube_collector = YouTubeTrendCollector()
         self.score_calculator = TrendScoreCalculator()
 
-        logger.info("TrendCollectorService initialized")
+        # 실시간 검색어 크롤러 (선택적)
+        self.use_realtime = use_realtime
+        if use_realtime:
+            self.naver_realtime_collector = NaverRealtimeCollector()
+            self.daum_realtime_collector = DaumRealtimeCollector()
+            logger.info("TrendCollectorService initialized with realtime collectors")
+        else:
+            self.naver_realtime_collector = None
+            self.daum_realtime_collector = None
+            logger.info("TrendCollectorService initialized")
 
     def collect_all_trends(
         self,
@@ -81,6 +97,30 @@ class TrendCollectorService:
         except Exception as e:
             logger.error(f"Failed to collect from YouTube: {e}")
             trends_by_source["youtube"] = []
+
+        # 실시간 검색어 수집 (선택적)
+        if self.use_realtime:
+            # 네이버 실시간
+            try:
+                naver_realtime = self.naver_realtime_collector.collect_trends(
+                    limit=limit_per_source
+                )
+                trends_by_source["naver_realtime"] = naver_realtime
+                logger.info(f"Collected {len(naver_realtime)} realtime trends from Naver")
+            except Exception as e:
+                logger.error(f"Failed to collect Naver realtime: {e}")
+                trends_by_source["naver_realtime"] = []
+
+            # Daum 실시간
+            try:
+                daum_realtime = self.daum_realtime_collector.collect_trends(
+                    limit=limit_per_source
+                )
+                trends_by_source["daum_realtime"] = daum_realtime
+                logger.info(f"Collected {len(daum_realtime)} realtime trends from Daum")
+            except Exception as e:
+                logger.error(f"Failed to collect Daum realtime: {e}")
+                trends_by_source["daum_realtime"] = []
 
         return trends_by_source
 

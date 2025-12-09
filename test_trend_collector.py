@@ -84,10 +84,14 @@ def test_quick_collect():
         return False
 
 
-def test_full_collect():
+def test_full_collect(use_realtime: bool = False):
     """전체 수집 테스트"""
     console.print()
-    console.print("[bold]🚀 전체 수집 테스트[/bold]")
+    if use_realtime:
+        console.print("[bold]🔥 실시간 검색어 포함 수집 테스트[/bold]")
+        console.print("[dim]네이버, Daum 실시간 검색어 크롤링 포함 (1-3초 딜레이)[/dim]")
+    else:
+        console.print("[bold]🚀 전체 수집 테스트[/bold]")
     console.print()
 
     try:
@@ -96,13 +100,15 @@ def test_full_collect():
             TextColumn("[progress.description]{task.description}"),
             console=console
         ) as progress:
-            task = progress.add_task("모든 소스에서 트렌드 수집 중...", total=None)
+            task_desc = "모든 소스 + 실시간 검색어 수집 중..." if use_realtime else "모든 소스에서 트렌드 수집 중..."
+            task = progress.add_task(task_desc, total=None)
 
             trends = collect_trends(
                 limit=10,
                 save_to_db=False,
                 min_source_count=1,
-                region="KR"
+                region="KR",
+                use_realtime=use_realtime
             )
 
             progress.stop()
@@ -130,7 +136,9 @@ def test_full_collect():
                 source_emoji = {
                     "naver": "🔍",
                     "google_trends": "📈",
-                    "youtube": "🎥"
+                    "youtube": "🎥",
+                    "naver_realtime": "🔥",
+                    "daum_realtime": "⚡"
                 }.get(trend.source, "❓")
 
                 source_count = trend.metadata.get("source_count", 1) if trend.metadata else 1
@@ -193,20 +201,24 @@ def main():
     console.print("[bold]테스트 모드를 선택하세요:[/bold]")
     console.print("  1. ⚡ 빠른 수집 (Top 5)")
     console.print("  2. 🚀 전체 수집 (All Sources)")
-    console.print("  3. 🔄 모두 실행")
+    console.print("  3. 🔥 실시간 검색어 포함 수집 (Naver/Daum 크롤링)")
+    console.print("  4. 🔄 모두 실행")
     console.print()
 
     try:
-        choice = console.input("[cyan]선택 (1/2/3): [/cyan]")
+        choice = console.input("[cyan]선택 (1/2/3/4): [/cyan]")
         console.print()
 
         if choice == "1":
             test_quick_collect()
         elif choice == "2":
-            test_full_collect()
+            test_full_collect(use_realtime=False)
         elif choice == "3":
+            test_full_collect(use_realtime=True)
+        elif choice == "4":
             test_quick_collect()
-            test_full_collect()
+            test_full_collect(use_realtime=False)
+            test_full_collect(use_realtime=True)
         else:
             console.print("[red]잘못된 선택입니다.[/red]")
 
@@ -216,7 +228,7 @@ def main():
 
     console.print()
     console.print("[dim]💡 더 자세한 시각화는 Streamlit 대시보드를 이용하세요:[/dim]")
-    console.print("[dim]   streamlit run dashboard/trend_collector_demo.py[/dim]")
+    console.print("[dim]   python -m streamlit run dashboard/trend_collector_demo.py[/dim]")
     console.print()
 
 
