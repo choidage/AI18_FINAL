@@ -6,7 +6,7 @@ FC Main Project 1 · Team 4
 
 ## 프로젝트 소개
 
-이 프로젝트는 “트렌드 수집 → 뉴스 출처 검증 → RAG 기반 콘텐츠 생성 → Humanization → 품질 검증 → 티스토리 자동 발행”까지의 과정을 **완전 자동화**하는 것을 목표로 합니다.
+이 프로젝트는 "트렌드 수집 → 뉴스 출처 검증 → RAG 기반 콘텐츠 생성 → Humanization → 품질 검증 → 네이버 블로그 자동 발행"까지의 과정을 **완전 자동화**하는 것을 목표로 합니다.
 여러 플랫폼에서 실시간 이슈를 가져오고, 신뢰도 높은 정보를 걸러낸 뒤, AI가 HTML 구조의 글을 작성합니다. 이후 자연스러운 문장으로 다듬고, SEO 기준과 품질 점수를 통과한 글만 발행합니다.
 
 워크플로우는 LangGraph로 구성해 **안정적인 실행**, **명확한 단계 구분**, **운영 자동화**를 중심으로 설계했습니다.
@@ -56,7 +56,7 @@ FC Main Project 1 · Team 4
 ### 6. 자동 발행
 
 * 제목·요약·태그 자동 생성
-* 티스토리 API로 발행
+* 네이버 블로그 API로 발행
 * 발행 간격 제어 및 오류 대비 로직 포함
   (REQ-006 기준 )
 
@@ -85,7 +85,7 @@ Humanization
     ↓
 품질 검사
     ↓
-티스토리 자동 발행
+네이버 블로그 자동 발행
     ↓
 Slack 리포트 & 대시보드 확인
 ```
@@ -143,9 +143,9 @@ project/
 ### External APIs
 
 * 네이버 검색 API
-* Google Trends API
+* 네이버 블로그 API
+* SerpAPI (Google Trends)
 * YouTube Data API(선택)
-* Tistory API
 * OpenAI / Gemini / Claude LLM API
 
 (출처: 기술 스택 요약 부분 )
