@@ -154,17 +154,26 @@ def main():
     elif st.session_state.get('run_quick', False):
         st.markdown('<p class="sub-header">⚡ 빠른 수집 실행 중...</p>', unsafe_allow_html=True)
 
-        with st.spinner("Top 5 키워드 수집 중..."):
+        with st.spinner("Top 5 실시간 검색어 수집 중..."):
             try:
-                keywords = quick_collect(limit=5)
+                trends = quick_collect(limit=5)
 
-                if keywords:
-                    st.success(f"✅ Top {len(keywords)}개 키워드 수집 완료!")
+                if trends:
+                    st.success(f"✅ Top {len(trends)}개 실시간 검색어 수집 완료!")
 
-                    # 키워드 목록 표시
-                    st.markdown("### 🏆 Top 키워드")
-                    for idx, keyword in enumerate(keywords, 1):
-                        st.markdown(f"**{idx}.** `{keyword}`")
+                    # 키워드 목록 표시 (출처 포함)
+                    st.markdown("### 🏆 Top 실시간 검색어")
+
+                    source_emoji = {
+                        "google_trending_now": "🌐",
+                        "naver_realtime": "🔥",
+                        "daum_realtime": "⚡",
+                        "youtube": "🎥"
+                    }
+
+                    for idx, trend in enumerate(trends, 1):
+                        emoji = source_emoji.get(trend.source, "❓")
+                        st.markdown(f"**{idx}.** `{trend.keyword}` {emoji} *{trend.source}*")
                 else:
                     st.warning("⚠️ 수집된 키워드가 없습니다.")
 
