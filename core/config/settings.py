@@ -20,9 +20,13 @@ class Settings:
 
     # === API Keys ===
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-    NAVER_BLOG_ID: str = os.getenv("NAVER_BLOG_ID", "")
     SERPAPI_API_KEY: str = os.getenv("SERPAPI_API_KEY", "")
     SLACK_WEBHOOK_URL: str = os.getenv("SLACK_WEBHOOK_URL", "")
+
+    # === Naver Blog Credentials ===
+    NAVER_BLOG_ID: str = os.getenv("NAVER_BLOG_ID", "")
+    NAVER_BLOG_USERNAME: str = os.getenv("NAVER_BLOG_USERNAME", "")
+    NAVER_BLOG_PASSWORD: str = os.getenv("NAVER_BLOG_PASSWORD", "")
 
     # === Database ===
     SQLITE_DB_PATH: Path = Path(os.getenv("SQLITE_DB_PATH", "data/sqlite/blog_automation.db"))

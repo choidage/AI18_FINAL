@@ -30,6 +30,11 @@ slack-sdk
 
 # === 기타 유틸 ===
 beautifulsoup4
+rich  # CLI 시각화
+
+# === 브라우저 자동화 (네이버 블로그 자동 포스팅용) ===
+playwright  # 브라우저 자동화
+# selenium  # 대안: Selenium 사용 시 주석 해제
 
 # === API 클라이언트 ===
 google-search-results  # SerpAPI (통합 검색: Google Trends, Naver, YouTube 등)
