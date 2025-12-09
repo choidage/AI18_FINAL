@@ -32,5 +32,4 @@ slack-sdk
 beautifulsoup4
 
 # === API 클라이언트 ===
-google-search-results  # SerpAPI
-google-api-python-client  # YouTube Data API
+google-search-results  # SerpAPI (통합 검색: Google Trends, Naver, YouTube 등)

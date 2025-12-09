@@ -20,11 +20,8 @@ class Settings:
 
     # === API Keys ===
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-    NAVER_CLIENT_ID: str = os.getenv("NAVER_CLIENT_ID", "")
-    NAVER_CLIENT_SECRET: str = os.getenv("NAVER_CLIENT_SECRET", "")
     NAVER_BLOG_ID: str = os.getenv("NAVER_BLOG_ID", "")
     SERPAPI_API_KEY: str = os.getenv("SERPAPI_API_KEY", "")
-    YOUTUBE_API_KEY: str = os.getenv("YOUTUBE_API_KEY", "")
     SLACK_WEBHOOK_URL: str = os.getenv("SLACK_WEBHOOK_URL", "")
 
     # === Database ===
@@ -59,8 +56,7 @@ class Settings:
         """
         required_keys = [
             "OPENAI_API_KEY",
-            "NAVER_CLIENT_ID",
-            "NAVER_CLIENT_SECRET",
+            "SERPAPI_API_KEY",
         ]
 
         missing_keys = []

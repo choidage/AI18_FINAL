@@ -163,12 +163,16 @@ pip install -r requirements.txt
 ### 2. 환경 변수 설정(.env)
 
 ```
-OPENAI_API_KEY=
-NAVER_CLIENT_ID=
-NAVER_CLIENT_SECRET=
-TISTORY_ACCESS_TOKEN=
-SLACK_WEBHOOK_URL=
+OPENAI_API_KEY=your_openai_api_key_here
+SERPAPI_API_KEY=your_serpapi_key
+NAVER_BLOG_ID=your_naver_blog_id
+SLACK_WEBHOOK_URL=your_slack_webhook_url
 ```
+
+**주요 API:**
+- **OpenAI API**: LLM 기반 콘텐츠 생성
+- **SerpAPI**: 통합 검색 API (Google Trends, Naver Search, YouTube 등)
+- **Naver Blog API**: 네이버 블로그 자동 발행
 
 ### 3. 전체 파이프라인 실행
 
