@@ -466,7 +466,9 @@ class TrendCollectorService:
         self,
         limit: int = 10,
         save_to_db: bool = True,
-        min_source_count: int = 1
+        min_source_count: int = 1,
+        region: str = "KR",
+        category: Optional[Category] = None
     ) -> List[TrendKeyword]:
         """
         전체 트렌드 수집 프로세스를 실행합니다.
@@ -475,6 +477,8 @@ class TrendCollectorService:
             limit: 수집할 트렌드 수
             save_to_db: DB 저장 여부
             min_source_count: 최소 소스 개수
+            region: 지역 코드
+            category: 카테고리 (선택)
 
         Returns:
             List[TrendKeyword]: 수집된 트렌드 리스트
@@ -484,7 +488,9 @@ class TrendCollectorService:
         # 랭킹된 트렌드 가져오기
         trends = self.get_ranked_trends(
             limit=limit,
-            min_source_count=min_source_count
+            min_source_count=min_source_count,
+            region=region,
+            category=category
         )
 
         # 데이터베이스 저장

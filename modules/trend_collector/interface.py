@@ -3,10 +3,10 @@
 메인 워크플로우와 연결하기 위한 외부 API를 제공합니다.
 """
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 from core.logging.logger import get_logger
-from core.schemas.models import TrendKeyword
+from core.schemas.models import TrendKeyword, Category
 
 from modules.trend_collector.service import TrendCollectorService
 
@@ -18,7 +18,9 @@ def collect_trends(
     save_to_db: bool = True,
     min_source_count: int = 1,
     region: str = "KR",
-    use_realtime: bool = True  # 기본값을 True로 변경 - 실시간 검색어 모드
+    use_realtime: bool = True,  # 기본값을 True로 변경 - 실시간 검색어 모드
+    use_official_apis: bool = True,  # 공식 API 사용 여부
+    category: Optional[Category] = None  # 카테고리 (선택)
 ) -> List[TrendKeyword]:
     """
     트렌드를 수집합니다.
@@ -31,6 +33,10 @@ def collect_trends(
         use_realtime: 실시간 인기 검색어 수집 모드 (기본값: True)
             - True: 포털 제공 실시간 검색어 (Google Trending Now, 네이버/Daum 실시간, YouTube 인기차트)
             - False: 검색 기반 트렌드 (Google/Naver 검색 결과, YouTube)
+        use_official_apis: 공식 API 사용 여부 (기본값: True)
+            - True: 네이버 데이터랩, YouTube Data API v3 등 공식 API 사용
+            - False: 크롤링만 사용
+        category: 카테고리 (선택) - None이면 전체, 지정하면 해당 카테고리만
 
     Returns:
         List[TrendKeyword]: 수집된 트렌드 리스트
@@ -40,12 +46,18 @@ def collect_trends(
         >>> trends = collect_trends(limit=10)
         >>> for trend in trends:
         ...     print(f"{trend.keyword}: {trend.score}")
+
+        >>> # 스포츠 카테고리만 수집
+        >>> from core.schemas.models import Category
+        >>> sports_trends = collect_trends(limit=10, category=Category.SPORTS)
     """
-    service = TrendCollectorService(use_realtime=use_realtime)
+    service = TrendCollectorService(use_realtime=use_realtime, use_official_apis=use_official_apis)
     return service.run(
         limit=limit,
         save_to_db=save_to_db,
-        min_source_count=min_source_count
+        min_source_count=min_source_count,
+        region=region,
+        category=category
     )
 
 

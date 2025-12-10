@@ -1,6 +1,6 @@
 """
 Trend Collector 시각화 대시보드
-SerpAPI 기반 트렌드 수집 모듈을 시각적으로 확인할 수 있습니다.
+공식 API 기반 트렌드 수집 모듈을 시각적으로 확인할 수 있습니다.
 """
 
 import streamlit as st
@@ -17,6 +17,7 @@ sys.path.insert(0, str(project_root))
 
 from modules.trend_collector.interface import collect_trends, quick_collect
 from core.config.settings import settings
+from core.schemas.models import Category
 
 # 페이지 설정
 st.set_page_config(
@@ -66,16 +67,46 @@ def main():
 
         # API 키 상태
         st.markdown("#### API 키 상태")
-        if settings.SERPAPI_API_KEY and settings.SERPAPI_API_KEY != "your_serpapi_key":
-            st.success("✅ SerpAPI 키 설정됨")
+
+        # OpenAI (필수)
+        if settings.OPENAI_API_KEY and settings.OPENAI_API_KEY != "sk-your-openai-api-key":
+            st.success("✅ OpenAI 키 설정됨")
         else:
-            st.error("❌ SerpAPI 키 미설정")
-            st.info("`.env` 파일에 `SERPAPI_API_KEY`를 설정하세요.")
+            st.warning("⚠️ OpenAI 키 미설정")
+
+        # YouTube (선택)
+        if settings.YOUTUBE_API_KEY and settings.YOUTUBE_API_KEY != "your-youtube-api-key":
+            st.success("✅ YouTube API 키 설정됨")
+        else:
+            st.info("ℹ️ YouTube API 키 미설정 (선택)")
+
+        # Naver Datalab (선택)
+        if settings.NAVER_CLIENT_ID and settings.NAVER_CLIENT_SECRET:
+            st.success("✅ 네이버 데이터랩 API 설정됨")
+        else:
+            st.info("ℹ️ 네이버 데이터랩 API 미설정 (선택)")
 
         st.markdown("---")
 
         # 수집 옵션
         st.markdown("#### 수집 옵션")
+
+        # 카테고리 선택
+        category_options = {
+            "전체": None,
+            "스포츠": Category.SPORTS,
+            "경제": Category.ECONOMY,
+            "정치": Category.POLITICS,
+            "연예": Category.ENTERTAINMENT,
+            "기술": Category.TECHNOLOGY
+        }
+        selected_category_name = st.selectbox(
+            "카테고리",
+            options=list(category_options.keys()),
+            index=0
+        )
+        selected_category = category_options[selected_category_name]
+
         limit = st.slider("키워드 수집 개수", min_value=5, max_value=20, value=10, step=1)
         min_source_count = st.slider("최소 출처 수", min_value=1, max_value=3, value=1, step=1)
         region = st.selectbox("지역 코드", ["KR", "US", "JP"], index=0)
@@ -84,15 +115,22 @@ def main():
         st.markdown("---")
         st.markdown("#### 수집 모드")
         use_realtime = st.checkbox("🔥 실시간 인기 검색어 모드", value=True)
+        use_official_apis = st.checkbox("📡 공식 API 사용", value=True)
+
         if use_realtime:
-            st.caption("✅ Google Trending Now")
+            st.caption("✅ Google Trending Now (pytrends)")
             st.caption("✅ 네이버 실시간 검색어 (크롤링)")
             st.caption("✅ Daum 실시간 검색어 (크롤링)")
-            st.caption("✅ YouTube 인기 차트")
+            if use_official_apis:
+                st.caption("✅ YouTube Data API v3 (공식)")
+                st.caption("✅ 네이버 데이터랩 API (공식)")
             st.info("💡 포털에서 제공하는 실시간 검색어만 수집합니다")
         else:
             st.caption("📊 검색 기반 트렌드 수집")
             st.caption("(키워드 검색 결과 분석)")
+            if use_official_apis:
+                st.caption("✅ Google Trends (pytrends)")
+                st.caption("✅ YouTube Data API v3")
 
         st.markdown("---")
 
@@ -135,7 +173,9 @@ def main():
                     save_to_db=save_to_db,
                     min_source_count=min_source_count,
                     region=region,
-                    use_realtime=use_realtime
+                    use_realtime=use_realtime,
+                    use_official_apis=use_official_apis,
+                    category=selected_category
                 )
 
                 if trends:
@@ -177,11 +217,12 @@ def main():
                         st.warning(
                             "⚠️ 수집된 트렌드가 없습니다.\n\n"
                             "**가능한 원인**:\n"
-                            "- API 키가 설정되지 않았거나 유효하지 않음\n"
+                            "- API 키가 설정되지 않았거나 유효하지 않음 (YouTube, Naver Datalab 등)\n"
                             "- 네트워크 연결 문제\n"
                             "- 수집 소스에서 데이터를 가져오지 못함\n\n"
                             "**확인 사항**:\n"
-                            "- `.env` 파일에 `SERPAPI_API_KEY`가 올바르게 설정되어 있는지 확인하세요"
+                            "- `.env` 파일에 API 키가 올바르게 설정되어 있는지 확인하세요\n"
+                            "- OpenAI API 키는 필수, YouTube/Naver는 선택사항입니다"
                         )
 
             except Exception as e:
@@ -218,11 +259,11 @@ def main():
                     st.warning(
                         "⚠️ 수집된 키워드가 없습니다.\n\n"
                         "**가능한 원인**:\n"
-                        "- API 키가 설정되지 않았거나 유효하지 않음\n"
                         "- 네트워크 연결 문제\n"
                         "- 수집 소스에서 데이터를 가져오지 못함\n\n"
                         "**확인 사항**:\n"
-                        "- `.env` 파일에 `SERPAPI_API_KEY`가 올바르게 설정되어 있는지 확인하세요"
+                        "- 인터넷 연결을 확인하세요\n"
+                        "- 선택 API 키(YouTube, Naver)는 없어도 기본 수집은 가능합니다"
                     )
 
             except Exception as e:
@@ -240,10 +281,17 @@ def main():
             ### Trend Collector 사용 방법
 
             #### 1. API 키 설정
-            - `.env` 파일에 `SERPAPI_API_KEY` 설정 필요
-            - SerpAPI 가입: https://serpapi.com
+
+            **필수 API (콘텐츠 생성용)**
+            - `.env` 파일에 `OPENAI_API_KEY` 설정 필요
+
+            **선택 API (트렌드 수집 향상)**
+            - `YOUTUBE_API_KEY`: YouTube Data API v3 (https://console.cloud.google.com/apis/credentials)
+            - `NAVER_CLIENT_ID/SECRET`: 네이버 데이터랩 (https://developers.naver.com/)
+            - **선택 API 없이도 Google Trends(pytrends)와 웹 크롤링으로 기본 수집 가능**
 
             #### 2. 수집 옵션 설정
+            - **카테고리**: 전체 또는 특정 카테고리(스포츠, 경제, 정치, 연예, 기술)
             - **키워드 수집 개수**: 각 소스별로 수집할 키워드 수
             - **최소 출처 수**: 여러 소스에서 공통으로 나타난 키워드만 선택
             - **지역 코드**: KR(한국), US(미국), JP(일본)
@@ -252,14 +300,19 @@ def main():
 
             **🔥 실시간 인기 검색어 모드** (권장, 기본값)
             - 포털에서 제공하는 실시간 검색어 순위 수집
-            - Google Trending Now (실시간 급상승)
+            - Google Trending Now (pytrends, API 키 불필요)
             - 네이버 실시간 검색어 (크롤링)
             - Daum 실시간 검색어 (크롤링)
-            - YouTube 인기 차트
+            - YouTube Data API v3 (API 키 필요, 선택)
+            - 네이버 데이터랩 API (API 키 필요, 선택)
 
             **📊 검색 기반 모드**
             - 키워드 검색 결과를 분석하여 트렌드 추출
-            - Google Trends, Naver, YouTube 검색 API 사용
+            - Google Trends (pytrends), YouTube Data API 사용
+
+            **📡 공식 API 사용**
+            - 활성화: 네이버 데이터랩, YouTube Data API v3 사용
+            - 비활성화: 크롤링만 사용 (API 키 불필요)
 
             #### 4. 데이터 저장
             - **데이터베이스 저장** 옵션을 활성화하면 SQLite DB에 저장
