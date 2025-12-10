@@ -47,6 +47,12 @@ class NaverRealtimeCollector:
             return False
         
         try:
+            # Windows + Streamlit 환경 호환성 (ProactorEventLoop 필요)
+            import sys
+            import asyncio
+            if sys.platform.startswith("win"):
+                asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+            
             self.playwright = sync_playwright().start()
             self.browser = self.playwright.chromium.launch(headless=self.headless)
             self.page = self.browser.new_page()
