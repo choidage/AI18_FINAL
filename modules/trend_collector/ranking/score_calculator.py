@@ -234,6 +234,7 @@ class TrendScoreCalculator:
             # 실시간 모드 (동일한 가중치 적용)
             "naver_realtime": self.naver_weight,
             "google_trending_now": self.google_weight,
+            "daum_realtime": self.naver_weight,  # 다음은 네이버와 동일 가중치
         }
 
         return weights.get(source, 0.1)  # 기본값 0.1

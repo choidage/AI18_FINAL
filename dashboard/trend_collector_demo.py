@@ -69,7 +69,8 @@ def show_source_data_modal(source: str, limit: int, region: str, use_realtime: b
     """
     source_names = {
         "google_trending_now": "🌐 Google Trending Now",
-        "naver_realtime": "🔥 네이버 실시간 검색어"
+        "naver_realtime": "🔥 네이버 실시간 검색어",
+        "daum_realtime": "⚡ 다음 실시간 검색어"
     }
     
     st.markdown(f"### {source_names.get(source, source)}")
@@ -88,6 +89,11 @@ def show_source_data_modal(source: str, limit: int, region: str, use_realtime: b
             elif source == "naver_realtime":
                 if service.naver_realtime_collector:
                     raw_data = service.naver_realtime_collector.collect_trends(limit=limit)
+                else:
+                    raw_data = []
+            elif source == "daum_realtime":
+                if service.daum_realtime_collector:
+                    raw_data = service.daum_realtime_collector.collect_trends(limit=limit)
                 else:
                     raw_data = []
             else:
@@ -211,7 +217,7 @@ def main():
             st.session_state.run_category_collection = True
 
     # 메인 컨텐츠 - 소스별 원본 데이터 보기 버튼
-    col1, col2 = st.columns(2)
+    col1, col2, col3 = st.columns(3)
 
     with col1:
         st.markdown("### 🌐 Google")
@@ -224,6 +230,12 @@ def main():
         st.caption("실시간 검색어")
         if st.button("📋 원본 보기", key="btn_naver"):
             st.session_state.show_source = "naver_realtime"
+
+    with col3:
+        st.markdown("### ⚡ Daum")
+        st.caption("실시간 검색어")
+        if st.button("📋 원본 보기", key="btn_daum"):
+            st.session_state.show_source = "daum_realtime"
 
     # 원본 데이터 모달 표시
     if st.session_state.get('show_source'):
@@ -314,7 +326,8 @@ def main():
 
                     source_emoji = {
                         "google_trending_now": "🌐",
-                        "naver_realtime": "🔥"
+                        "naver_realtime": "🔥",
+                        "daum_realtime": "⚡"
                     }
 
                     for idx, trend in enumerate(trends, 1):
@@ -421,7 +434,8 @@ def display_category_trends(category_trends: dict):
     # 소스 이모지 매핑
     source_emoji = {
         "google": "🌐",
-        "naver": "🟢"
+        "naver": "🟢",
+        "daum": "🔵"
     }
     
     st.markdown("### 📂 카테고리별 실시간 트렌드")
@@ -437,7 +451,7 @@ def display_category_trends(category_trends: dict):
                 st.markdown(f"#### {category_emoji.get(category, '📌')} {category} 트렌드")
                 
                 # 소스별 컬럼으로 표시
-                col1, col2 = st.columns(2)
+                col1, col2, col3 = st.columns(3)
                 
                 with col1:
                     st.markdown(f"##### {source_emoji['google']} Google")
@@ -453,6 +467,15 @@ def display_category_trends(category_trends: dict):
                     naver_trends = sources_data.get("naver", [])
                     if naver_trends:
                         for i, t in enumerate(naver_trends[:10], 1):
+                            st.text(f"{i}. {t.keyword[:30]}...")
+                    else:
+                        st.caption("데이터 없음")
+                
+                with col3:
+                    st.markdown(f"##### {source_emoji['daum']} Daum")
+                    daum_trends = sources_data.get("daum", [])
+                    if daum_trends:
+                        for i, t in enumerate(daum_trends[:10], 1):
                             st.text(f"{i}. {t.keyword[:30]}...")
                     else:
                         st.caption("데이터 없음")
@@ -643,26 +666,31 @@ def display_trends(trends):
 
         # 출처별 통계
         st.markdown("### 📊 출처별 통계")
-        col1, col2 = st.columns(2)
+        col1, col2, col3 = st.columns(3)
 
         # 출처별 개수 계산 (metadata의 sources 또는 source 필드에서 추출)
         source_counter = {}
         for trend in trends:
+            # 먼저 metadata의 sources 확인
             sources_to_count = []
             
             if hasattr(trend, 'metadata') and isinstance(trend.metadata, dict):
                 sources = trend.metadata.get("sources", [])
                 if sources and len(sources) > 0:
+                    # metadata에 sources가 있으면 사용
                     sources_to_count = sources
                 else:
+                    # sources가 비어있으면 source 필드 사용
                     source = getattr(trend, 'source', None)
                     if source:
                         sources_to_count = [source]
             else:
+                # metadata가 없으면 source 필드 사용
                 source = getattr(trend, 'source', None)
                 if source:
                     sources_to_count = [source]
             
+            # 출처별 카운트 증가
             for source in sources_to_count:
                 source_counter[source] = source_counter.get(source, 0) + 1
 
@@ -671,11 +699,16 @@ def display_trends(trends):
             st.metric("구글", f"{google_count}개")
 
         with col2:
+            # 네이버 관련 모든 소스 합산
             naver_count = (
                 source_counter.get('naver', 0) + 
                 source_counter.get('naver_realtime', 0)
             )
             st.metric("네이버", f"{naver_count}개")
+        
+        with col3:
+            daum_count = source_counter.get('daum_realtime', 0)
+            st.metric("다음", f"{daum_count}개")
 
     with tab2:
         st.markdown("### 📈 점수 분포")
@@ -692,6 +725,7 @@ def display_trends(trends):
                 '네이버': '#2DB400',
                 '구글': '#4285F4',
                 '구글 트렌딩': '#4285F4',
+                '다음 실시간': '#FF6600',
                 '네이버 실시간': '#2DB400'
             }
         )
@@ -709,6 +743,7 @@ def display_trends(trends):
                 '네이버': '#2DB400',
                 '구글': '#4285F4',
                 '구글 트렌딩': '#4285F4',
+                '다음 실시간': '#FF6600',
                 '네이버 실시간': '#2DB400'
             }
         )

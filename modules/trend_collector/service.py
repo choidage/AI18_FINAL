@@ -13,6 +13,7 @@ from core.schemas.models import TrendKeyword
 from modules.trend_collector.collectors.naver import NaverTrendCollector
 from modules.trend_collector.collectors.google_trends import GoogleTrendsCollector
 from modules.trend_collector.collectors.naver_realtime import NaverRealtimeCollector
+from modules.trend_collector.collectors.daum_realtime import DaumRealtimeCollector
 from modules.trend_collector.ranking.score_calculator import TrendScoreCalculator
 
 logger = get_logger(__name__)
@@ -21,24 +22,28 @@ logger = get_logger(__name__)
 class TrendCollectorService:
     """트렌드 수집 서비스"""
 
-    def __init__(self, use_realtime: bool = False):
+    def __init__(self, use_realtime: bool = False, use_official_apis: bool = True):
         """
         초기화
 
         Args:
             use_realtime: 실시간 검색어 수집 사용 여부 (크롤링 포함)
+            use_official_apis: 공식 API 사용 여부 (호환성 유지용)
         """
         self.naver_collector = NaverTrendCollector()
         self.google_collector = GoogleTrendsCollector()
         self.score_calculator = TrendScoreCalculator()
+        self.use_official_apis = use_official_apis
 
         # 실시간 검색어 크롤러 (선택적)
         self.use_realtime = use_realtime
         if use_realtime:
             self.naver_realtime_collector = NaverRealtimeCollector()
+            self.daum_realtime_collector = DaumRealtimeCollector()
             logger.info("TrendCollectorService initialized with realtime collectors")
         else:
             self.naver_realtime_collector = None
+            self.daum_realtime_collector = None
             logger.info("TrendCollectorService initialized")
 
     def collect_all_trends(
@@ -110,6 +115,17 @@ class TrendCollectorService:
             except Exception as e:
                 logger.error(f"Failed to collect Naver realtime: {e}")
                 trends_by_source["naver_realtime"] = []
+
+            # Daum 실시간 검색어
+            try:
+                daum_realtime = self.daum_realtime_collector.collect_trends(
+                    limit=limit_per_source
+                )
+                trends_by_source["daum_realtime"] = daum_realtime
+                logger.info(f"Collected {len(daum_realtime)} realtime trends from Daum")
+            except Exception as e:
+                logger.error(f"Failed to collect Daum realtime: {e}")
+                trends_by_source["daum_realtime"] = []
 
         else:
             # ========== 기존 검색 기반 모드 ==========
@@ -391,14 +407,15 @@ class TrendCollectorService:
             Dict[str, Dict[str, List[TrendKeyword]]]: 카테고리별, 소스별 트렌드 딕셔너리
             예: {"스포츠": {"google": [...], "naver": [...], "daum": [...]}, ...}
         """
-        logger.info(f"Collecting category trends for {categories} from Google, Naver...")
+        logger.info(f"Collecting category trends for {categories} from Google, Naver, Daum...")
 
         category_trends = {}
 
         for category in categories:
             category_trends[category] = {
                 "google": [],
-                "naver": []
+                "naver": [],
+                "daum": []
             }
 
             # 구글에서 수집
@@ -424,6 +441,18 @@ class TrendCollectorService:
             except Exception as e:
                 logger.error(f"Failed to collect {category} trends from Naver: {e}")
 
+            # 다음에서 수집
+            try:
+                if self.daum_realtime_collector:
+                    daum_trends = self.daum_realtime_collector.get_category_trends(
+                        category=category,
+                        limit=limit_per_category
+                    )
+                    category_trends[category]["daum"] = daum_trends
+                    logger.info(f"Collected {len(daum_trends)} {category} trends from Daum")
+            except Exception as e:
+                logger.error(f"Failed to collect {category} trends from Daum: {e}")
+
         logger.info(f"Category trends collection complete: {len(category_trends)} categories")
         return category_trends
 
@@ -431,7 +460,9 @@ class TrendCollectorService:
         self,
         limit: int = 10,
         save_to_db: bool = True,
-        min_source_count: int = 1
+        min_source_count: int = 1,
+        region: str = "KR",
+        category: Optional[str] = None
     ) -> List[TrendKeyword]:
         """
         전체 트렌드 수집 프로세스를 실행합니다.
@@ -449,7 +480,8 @@ class TrendCollectorService:
         # 랭킹된 트렌드 가져오기
         trends = self.get_ranked_trends(
             limit=limit,
-            min_source_count=min_source_count
+            min_source_count=min_source_count,
+            region=region
         )
 
         # 데이터베이스 저장
