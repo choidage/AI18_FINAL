@@ -154,7 +154,8 @@ class TrendCollectorService:
             try:
                 youtube_trends = self.youtube_collector.collect_trends(
                     limit=limit_per_source,
-                    region_code=region
+                    region_code=region,
+                    category=category
                 )
                 trends_by_source["youtube"] = youtube_trends
                 logger.info(f"Collected {len(youtube_trends)} trending videos from YouTube")
@@ -179,7 +180,8 @@ class TrendCollectorService:
             try:
                 google_trends = self.google_collector.collect_trends(
                     limit=limit_per_source,
-                    region=region
+                    region=region,
+                    category=category
                 )
                 trends_by_source["google_trends"] = google_trends
                 logger.info(f"Collected {len(google_trends)} trends from Google Trends")
@@ -191,7 +193,8 @@ class TrendCollectorService:
             try:
                 youtube_trends = self.youtube_collector.collect_trends(
                     limit=limit_per_source,
-                    region_code=region
+                    region_code=region,
+                    category=category
                 )
                 trends_by_source["youtube"] = youtube_trends
                 logger.info(f"Collected {len(youtube_trends)} trends from YouTube")
@@ -205,7 +208,8 @@ class TrendCollectorService:
         self,
         limit: int = 10,
         min_source_count: int = 1,
-        region: str = "KR"
+        region: str = "KR",
+        category: Optional[Category] = None
     ) -> List[TrendKeyword]:
         """
         랭킹된 트렌드를 반환합니다.
@@ -214,6 +218,7 @@ class TrendCollectorService:
             limit: 반환할 트렌드 수
             min_source_count: 최소 소스 개수
             region: 지역 코드
+            category: 카테고리 (선택)
 
         Returns:
             List[TrendKeyword]: 랭킹된 트렌드 리스트
@@ -223,7 +228,8 @@ class TrendCollectorService:
         # 모든 소스에서 트렌드 수집
         trends_by_source = self.collect_all_trends(
             limit_per_source=limit * 2,  # 더 많이 수집
-            region=region
+            region=region,
+            category=category
         )
 
         # 종합 점수 계산
@@ -460,7 +466,9 @@ class TrendCollectorService:
         self,
         limit: int = 10,
         save_to_db: bool = True,
-        min_source_count: int = 1
+        min_source_count: int = 1,
+        region: str = "KR",
+        category: Optional[Category] = None
     ) -> List[TrendKeyword]:
         """
         전체 트렌드 수집 프로세스를 실행합니다.
@@ -469,6 +477,8 @@ class TrendCollectorService:
             limit: 수집할 트렌드 수
             save_to_db: DB 저장 여부
             min_source_count: 최소 소스 개수
+            region: 지역 코드
+            category: 카테고리 (선택)
 
         Returns:
             List[TrendKeyword]: 수집된 트렌드 리스트
@@ -478,7 +488,9 @@ class TrendCollectorService:
         # 랭킹된 트렌드 가져오기
         trends = self.get_ranked_trends(
             limit=limit,
-            min_source_count=min_source_count
+            min_source_count=min_source_count,
+            region=region,
+            category=category
         )
 
         # 데이터베이스 저장

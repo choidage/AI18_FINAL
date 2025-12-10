@@ -231,10 +231,11 @@ project/
 
 #### 필수 API
 * **OpenAI API** - LLM 기반 콘텐츠 생성
-* **SerpAPI** - Google Trends, YouTube 통합 검색
 
 #### 선택 API (권장)
-* **네이버 데이터랩 API** - 카테고리별 검색어 트렌드
+* **네이버 데이터랩 API** - 카테고리별 검색어 트렌드 (공식 API)
+* **YouTube Data API v3** - YouTube 트렌드 수집 (공식 API)
+* **Google Trends API** - 실시간 트렌드 (pytrends 라이브러리, API 키 불필요)
 * **네이버 블로그 API** - 자동 발행 (Playwright 사용)
 * **Slack API** - 배치 작업 알림
 
@@ -273,11 +274,13 @@ nano .env  # 또는 vim, code 등
 **필수 API 키**:
 ```bash
 OPENAI_API_KEY=sk-your-openai-api-key
-SERPAPI_API_KEY=your-serpapi-key
 ```
 
 **선택 API 키** (권장):
 ```bash
+# YouTube Data API v3 (YouTube 트렌드 수집)
+YOUTUBE_API_KEY=your-youtube-api-key
+
 # 네이버 데이터랩 (카테고리별 트렌드 수집)
 NAVER_CLIENT_ID=your-client-id
 NAVER_CLIENT_SECRET=your-client-secret

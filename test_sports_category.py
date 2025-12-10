@@ -29,11 +29,12 @@ def test_sports_category_basic():
     service = TrendCollectorService(use_realtime=True, use_official_apis=True)
 
     # 스포츠 카테고리 트렌드 수집
-    print("\n[1] 트렌드 수집 중...")
+    print("\n[1] 스포츠 카테고리 트렌드 수집 중...")
     trends = service.get_ranked_trends(
         limit=10,
         min_source_count=1,
-        region="KR"
+        region="KR",
+        category=Category.SPORTS
     )
 
     if not trends:
@@ -86,7 +87,12 @@ def test_sports_category_detailed():
     service = TrendCollectorService(use_realtime=True, use_official_apis=True)
 
     # 스포츠 카테고리 트렌드 수집
-    trends = service.get_ranked_trends(limit=5, min_source_count=1, region="KR")
+    trends = service.get_ranked_trends(
+        limit=5,
+        min_source_count=1,
+        region="KR",
+        category=Category.SPORTS
+    )
 
     if not trends:
         print("❌ 트렌드가 없습니다.")

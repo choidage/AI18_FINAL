@@ -1,16 +1,17 @@
 """
 유튜브 트렌드 수집기
-SerpAPI YouTube Search를 통해 인기 동영상 키워드를 수집합니다.
+YouTube Data API v3를 사용하여 인기 동영상 키워드를 수집합니다.
 """
 
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 
 try:
-    from serpapi import GoogleSearch
-    SERPAPI_AVAILABLE = True
+    from googleapiclient.discovery import build
+    from googleapiclient.errors import HttpError
+    YOUTUBE_API_AVAILABLE = True
 except ImportError:
-    SERPAPI_AVAILABLE = False
+    YOUTUBE_API_AVAILABLE = False
 
 from core.config.settings import settings
 from core.logging.logger import get_logger
@@ -21,16 +22,16 @@ logger = get_logger(__name__)
 
 
 class YouTubeTrendCollector:
-    """유튜브 트렌드 수집기 (SerpAPI 기반)"""
+    """유튜브 트렌드 수집기 (YouTube Data API v3 사용)"""
 
     # 카테고리별 YouTube 카테고리 ID 매핑
     # 참고: https://mixedanalytics.com/blog/list-of-youtube-video-category-ids/
     CATEGORY_IDS = {
-        Category.SPORTS: 17,  # Sports
-        Category.ECONOMY: 25,  # News & Politics (경제 뉴스)
-        Category.POLITICS: 25,  # News & Politics
-        Category.ENTERTAINMENT: 24,  # Entertainment
-        Category.TECHNOLOGY: 28,  # Science & Technology
+        Category.SPORTS: "17",  # Sports
+        Category.ECONOMY: "25",  # News & Politics (경제 뉴스)
+        Category.POLITICS: "25",  # News & Politics
+        Category.ENTERTAINMENT: "24",  # Entertainment
+        Category.TECHNOLOGY: "28",  # Science & Technology
     }
 
     # 카테고리별 검색 키워드
@@ -44,13 +45,20 @@ class YouTubeTrendCollector:
 
     def __init__(self):
         """초기화"""
-        self.api_key = settings.SERPAPI_API_KEY
+        self.api_key = settings.YOUTUBE_API_KEY
 
-        if not SERPAPI_AVAILABLE:
-            logger.warning("SerpAPI library not installed. Run: pip install google-search-results")
-
-        if not self.api_key:
-            logger.warning("SERPAPI_API_KEY not configured")
+        if not YOUTUBE_API_AVAILABLE:
+            logger.warning("Google API client library not installed. Run: pip install google-api-python-client")
+            self.youtube = None
+        elif not self.api_key:
+            logger.warning("YOUTUBE_API_KEY not configured")
+            self.youtube = None
+        else:
+            try:
+                self.youtube = build('youtube', 'v3', developerKey=self.api_key)
+            except Exception as e:
+                logger.error(f"Failed to initialize YouTube API client: {e}")
+                self.youtube = None
 
     @retry_on_failure(max_retries=3, delay=1.0)
     def collect_trends(
@@ -70,42 +78,46 @@ class YouTubeTrendCollector:
         Returns:
             List[TrendKeyword]: 트렌드 키워드 리스트
         """
-        if not SERPAPI_AVAILABLE or not self.api_key:
-            logger.warning("SerpAPI not available, returning empty list")
+        if not YOUTUBE_API_AVAILABLE or not self.youtube:
+            logger.warning("YouTube API not available, returning empty list")
             return []
 
-        logger.info(f"Collecting trends from YouTube via SerpAPI (region: {region_code}, category: {category})...")
+        logger.info(f"Collecting trends from YouTube (region: {region_code}, category: {category})...")
 
         try:
-            # 카테고리별 검색어 선택
-            if category and category in self.CATEGORY_KEYWORDS:
-                search_query = self.CATEGORY_KEYWORDS[category][0]  # 첫 번째 키워드 사용
-            else:
-                search_query = "trending" if region_code != "KR" else "인기"
+            # 카테고리 ID 추출
+            video_category_id = None
+            if category and category in self.CATEGORY_IDS:
+                video_category_id = self.CATEGORY_IDS[category]
 
-            # SerpAPI YouTube Search - 인기 동영상 검색
-            search_params = {
-                "engine": "youtube",
-                "search_query": search_query,
-                "gl": region_code.lower(),  # 지역 코드
-                "api_key": self.api_key
+            # YouTube API - 인기 동영상 조회
+            request_params = {
+                'part': 'snippet,statistics',
+                'chart': 'mostPopular',
+                'regionCode': region_code,
+                'maxResults': min(50, limit * 3)  # 키워드 추출을 위해 더 많이 가져옴
             }
 
-            search = GoogleSearch(search_params)
-            results = search.get_dict()
+            if video_category_id:
+                request_params['videoCategoryId'] = video_category_id
 
-            # 동영상 결과에서 키워드 추출
-            video_results = results.get("video_results", [])
+            request = self.youtube.videos().list(**request_params)
+            response = request.execute()
+
+            video_results = response.get('items', [])
+
             if not video_results:
                 logger.warning("No video results found")
                 return []
 
-            # 제목, 채널명, 설명에서 키워드 추출
+            # 제목, 채널명, 태그에서 키워드 추출
             keywords_counter = {}
-            for video in video_results[:limit * 2]:
-                title = video.get("title", "")
-                channel = video.get("channel", {}).get("name", "")
-                description = video.get("description", "")
+            for video in video_results:
+                snippet = video.get('snippet', {})
+                title = snippet.get('title', '')
+                channel = snippet.get('channelTitle', '')
+                description = snippet.get('description', '')
+                tags = snippet.get('tags', [])
 
                 # 키워드 추출
                 title_keywords = extract_keywords(title)
@@ -121,6 +133,12 @@ class YouTubeTrendCollector:
 
                 for keyword in desc_keywords:
                     keywords_counter[keyword] = keywords_counter.get(keyword, 0) + 1
+
+                # 태그도 추가
+                for tag in tags:
+                    tag_keywords = extract_keywords(tag)
+                    for keyword in tag_keywords:
+                        keywords_counter[keyword] = keywords_counter.get(keyword, 0) + 2
 
             # 상위 키워드 선택
             sorted_keywords = sorted(
@@ -144,8 +162,6 @@ class YouTubeTrendCollector:
                         "rank": idx + 1,
                         "count": count,
                         "region": region_code,
-                        "api": "serpapi",
-                        "search_query": search_query
                     },
                     score_breakdown={
                         "rank_score": (limit - idx) / limit * 70,
@@ -154,11 +170,14 @@ class YouTubeTrendCollector:
                 )
                 trend_keywords.append(trend)
 
-            logger.info(f"Collected {len(trend_keywords)} trends from YouTube via SerpAPI")
+            logger.info(f"Collected {len(trend_keywords)} trends from YouTube")
             return trend_keywords
 
+        except HttpError as e:
+            logger.error(f"YouTube API error: {e}")
+            return []
         except Exception as e:
-            logger.error(f"Failed to collect YouTube trends via SerpAPI: {e}")
+            logger.error(f"Failed to collect YouTube trends: {e}")
             return []
 
     def collect_trends_by_category(
@@ -193,49 +212,53 @@ class YouTubeTrendCollector:
         Returns:
             List[Dict[str, Any]]: 검색 결과 리스트
         """
-        if not SERPAPI_AVAILABLE or not self.api_key:
-            logger.warning("SerpAPI not available")
+        if not YOUTUBE_API_AVAILABLE or not self.youtube:
+            logger.warning("YouTube API not available")
             return []
 
         try:
-            search_params = {
-                "engine": "youtube",
-                "search_query": keyword,
-                "gl": region_code.lower(),
-                "api_key": self.api_key
-            }
+            request = self.youtube.search().list(
+                part='snippet',
+                q=keyword,
+                type='video',
+                regionCode=region_code,
+                maxResults=max_results,
+                order='viewCount'  # 조회수 순
+            )
+            response = request.execute()
 
-            search = GoogleSearch(search_params)
-            results = search.get_dict()
-
-            video_results = results.get("video_results", [])[:max_results]
+            video_results = response.get('items', [])
 
             videos = []
-            for video in video_results:
+            for item in video_results:
+                snippet = item.get('snippet', {})
+                video_id = item.get('id', {}).get('videoId')
+
                 videos.append({
-                    "video_id": video.get("link", "").split("v=")[-1] if "v=" in video.get("link", "") else None,
-                    "title": video.get("title"),
-                    "channel": video.get("channel", {}).get("name"),
-                    "channel_link": video.get("channel", {}).get("link"),
-                    "published_date": video.get("published_date"),
-                    "views": video.get("views"),
-                    "length": video.get("length"),
-                    "description": video.get("description"),
-                    "thumbnail": video.get("thumbnail", {}).get("static") if video.get("thumbnail") else None
+                    "video_id": video_id,
+                    "title": snippet.get('title'),
+                    "channel": snippet.get('channelTitle'),
+                    "channel_id": snippet.get('channelId'),
+                    "published_at": snippet.get('publishedAt'),
+                    "description": snippet.get('description'),
+                    "thumbnail": snippet.get('thumbnails', {}).get('high', {}).get('url')
                 })
 
-            logger.info(f"Found {len(videos)} videos for keyword '{keyword}' via SerpAPI")
+            logger.info(f"Found {len(videos)} videos for keyword '{keyword}'")
             return videos
 
+        except HttpError as e:
+            logger.error(f"YouTube API error while searching for '{keyword}': {e}")
+            return []
         except Exception as e:
-            logger.error(f"Failed to search videos for '{keyword}' via SerpAPI: {e}")
+            logger.error(f"Failed to search videos for '{keyword}': {e}")
             return []
 
     @retry_on_failure(max_retries=3, delay=1.0)
     def get_popular_videos(
         self,
         region_code: str = "KR",
-        category: str = None,
+        category: Optional[Category] = None,
         max_results: int = 10
     ) -> List[Dict[str, Any]]:
         """
@@ -249,12 +272,49 @@ class YouTubeTrendCollector:
         Returns:
             List[Dict[str, Any]]: 동영상 리스트
         """
-        # 카테고리별 검색어
-        search_query = "trending"
-        if region_code == "KR":
-            search_query = "인기"
-            if category:
-                search_query = f"{category} 인기"
+        if not YOUTUBE_API_AVAILABLE or not self.youtube:
+            return []
 
-        return self.search_videos(search_query, max_results, region_code)
+        try:
+            request_params = {
+                'part': 'snippet,statistics',
+                'chart': 'mostPopular',
+                'regionCode': region_code,
+                'maxResults': max_results
+            }
 
+            if category and category in self.CATEGORY_IDS:
+                request_params['videoCategoryId'] = self.CATEGORY_IDS[category]
+
+            request = self.youtube.videos().list(**request_params)
+            response = request.execute()
+
+            video_results = response.get('items', [])
+
+            videos = []
+            for item in video_results:
+                snippet = item.get('snippet', {})
+                statistics = item.get('statistics', {})
+
+                videos.append({
+                    "video_id": item.get('id'),
+                    "title": snippet.get('title'),
+                    "channel": snippet.get('channelTitle'),
+                    "channel_id": snippet.get('channelId'),
+                    "published_at": snippet.get('publishedAt'),
+                    "description": snippet.get('description'),
+                    "thumbnail": snippet.get('thumbnails', {}).get('high', {}).get('url'),
+                    "view_count": statistics.get('viewCount'),
+                    "like_count": statistics.get('likeCount'),
+                    "comment_count": statistics.get('commentCount')
+                })
+
+            logger.info(f"Found {len(videos)} popular videos")
+            return videos
+
+        except HttpError as e:
+            logger.error(f"YouTube API error: {e}")
+            return []
+        except Exception as e:
+            logger.error(f"Failed to get popular videos: {e}")
+            return []

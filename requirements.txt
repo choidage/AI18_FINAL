@@ -38,6 +38,5 @@ playwright  # 브라우저 자동화
 # selenium  # 옵션: Selenium 사용 시 주석 해제
 
 # === API 클라이언트 ===
-google-search-results  # SerpAPI (통합 검색: Google Trends, Naver, YouTube 등)
 pytrends  # Google Trends 공식 라이브러리
-google-api-python-client  # YouTube Data API
+google-api-python-client  # YouTube Data API v3
