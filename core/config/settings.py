@@ -20,6 +20,7 @@ class Settings:
 
     # === API Keys ===
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+    SERPAPI_API_KEY: str = os.getenv("SERPAPI_API_KEY", "")
     YOUTUBE_API_KEY: str = os.getenv("YOUTUBE_API_KEY", "")
     SLACK_WEBHOOK_URL: str = os.getenv("SLACK_WEBHOOK_URL", "")
 
