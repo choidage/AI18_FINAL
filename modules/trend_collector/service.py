@@ -11,7 +11,6 @@ from core.logging.logger import get_logger
 from core.database.connection import db
 from core.schemas.models import TrendKeyword, Category
 
-from modules.trend_collector.collectors.naver import NaverTrendCollector
 from modules.trend_collector.collectors.google_trends import GoogleTrendsCollector
 from modules.trend_collector.collectors.youtube import YouTubeTrendCollector
 from modules.trend_collector.collectors.naver_realtime import NaverRealtimeCollector
@@ -34,8 +33,7 @@ class TrendCollectorService:
             use_realtime: 실시간 검색어 수집 사용 여부 (크롤링 포함)
             use_official_apis: 공식 API 사용 여부 (네이버 데이터랩, ZUM 등)
         """
-        # 기존 collectors
-        self.naver_collector = NaverTrendCollector()
+        # 공식 API collectors
         self.google_collector = GoogleTrendsCollector()
         self.youtube_collector = YouTubeTrendCollector()
 
@@ -166,15 +164,6 @@ class TrendCollectorService:
         else:
             # ========== 기존 검색 기반 모드 ==========
             # 키워드 검색 결과 기반 트렌드 수집
-
-            # 네이버 검색 트렌드
-            try:
-                naver_trends = self.naver_collector.collect_trends(limit=limit_per_source)
-                trends_by_source["naver"] = naver_trends
-                logger.info(f"Collected {len(naver_trends)} trends from Naver")
-            except Exception as e:
-                logger.error(f"Failed to collect from Naver: {e}")
-                trends_by_source["naver"] = []
 
             # 구글 트렌드 검색
             try:
