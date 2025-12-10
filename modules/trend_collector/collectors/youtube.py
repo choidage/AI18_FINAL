@@ -3,7 +3,7 @@
 SerpAPI YouTube Search를 통해 인기 동영상 키워드를 수집합니다.
 """
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from datetime import datetime
 
 try:
@@ -14,7 +14,7 @@ except ImportError:
 
 from core.config.settings import settings
 from core.logging.logger import get_logger
-from core.schemas.models import TrendKeyword
+from core.schemas.models import TrendKeyword, Category
 from core.utils.helpers import retry_on_failure, extract_keywords
 
 logger = get_logger(__name__)
@@ -22,6 +22,25 @@ logger = get_logger(__name__)
 
 class YouTubeTrendCollector:
     """유튜브 트렌드 수집기 (SerpAPI 기반)"""
+
+    # 카테고리별 YouTube 카테고리 ID 매핑
+    # 참고: https://mixedanalytics.com/blog/list-of-youtube-video-category-ids/
+    CATEGORY_IDS = {
+        Category.SPORTS: 17,  # Sports
+        Category.ECONOMY: 25,  # News & Politics (경제 뉴스)
+        Category.POLITICS: 25,  # News & Politics
+        Category.ENTERTAINMENT: 24,  # Entertainment
+        Category.TECHNOLOGY: 28,  # Science & Technology
+    }
+
+    # 카테고리별 검색 키워드
+    CATEGORY_KEYWORDS = {
+        Category.SPORTS: ["스포츠", "야구", "축구", "sports", "baseball", "soccer"],
+        Category.ECONOMY: ["경제", "주식", "부동산", "economy", "stock", "business"],
+        Category.POLITICS: ["정치", "뉴스", "politics", "news"],
+        Category.ENTERTAINMENT: ["연예", "영화", "드라마", "entertainment", "movie", "drama"],
+        Category.TECHNOLOGY: ["기술", "IT", "스마트폰", "technology", "tech", "smartphone"],
+    }
 
     def __init__(self):
         """초기화"""
@@ -34,13 +53,19 @@ class YouTubeTrendCollector:
             logger.warning("SERPAPI_API_KEY not configured")
 
     @retry_on_failure(max_retries=3, delay=1.0)
-    def collect_trends(self, limit: int = 10, region_code: str = "KR") -> List[TrendKeyword]:
+    def collect_trends(
+        self,
+        limit: int = 10,
+        region_code: str = "KR",
+        category: Optional[Category] = None
+    ) -> List[TrendKeyword]:
         """
         YouTube에서 인기 동영상 키워드를 수집합니다.
 
         Args:
             limit: 수집할 키워드 수
             region_code: 지역 코드 (KR, US 등)
+            category: 카테고리 (선택)
 
         Returns:
             List[TrendKeyword]: 트렌드 키워드 리스트
@@ -49,14 +74,19 @@ class YouTubeTrendCollector:
             logger.warning("SerpAPI not available, returning empty list")
             return []
 
-        logger.info(f"Collecting trends from YouTube via SerpAPI (region: {region_code})...")
+        logger.info(f"Collecting trends from YouTube via SerpAPI (region: {region_code}, category: {category})...")
 
         try:
+            # 카테고리별 검색어 선택
+            if category and category in self.CATEGORY_KEYWORDS:
+                search_query = self.CATEGORY_KEYWORDS[category][0]  # 첫 번째 키워드 사용
+            else:
+                search_query = "trending" if region_code != "KR" else "인기"
+
             # SerpAPI YouTube Search - 인기 동영상 검색
-            # 한국 트렌드의 경우 "인기 동영상" 또는 "trending"으로 검색
             search_params = {
                 "engine": "youtube",
-                "search_query": "trending" if region_code != "KR" else "인기",
+                "search_query": search_query,
                 "gl": region_code.lower(),  # 지역 코드
                 "api_key": self.api_key
             }
@@ -108,12 +138,18 @@ class YouTubeTrendCollector:
                     keyword=keyword,
                     score=score,
                     source="youtube",
+                    category=category,
                     collected_at=datetime.now(),
                     metadata={
                         "rank": idx + 1,
                         "count": count,
                         "region": region_code,
-                        "api": "serpapi"
+                        "api": "serpapi",
+                        "search_query": search_query
+                    },
+                    score_breakdown={
+                        "rank_score": (limit - idx) / limit * 70,
+                        "count_score": min(30, count / 10 * 30)
                     }
                 )
                 trend_keywords.append(trend)
@@ -124,6 +160,25 @@ class YouTubeTrendCollector:
         except Exception as e:
             logger.error(f"Failed to collect YouTube trends via SerpAPI: {e}")
             return []
+
+    def collect_trends_by_category(
+        self,
+        category: Category,
+        limit: int = 10,
+        region_code: str = "KR"
+    ) -> List[TrendKeyword]:
+        """
+        특정 카테고리의 YouTube 트렌드 수집
+
+        Args:
+            category: 카테고리
+            limit: 수집할 트렌드 수
+            region_code: 지역 코드
+
+        Returns:
+            List[TrendKeyword]: 트렌드 리스트
+        """
+        return self.collect_trends(limit=limit, region_code=region_code, category=category)
 
     @retry_on_failure(max_retries=3, delay=1.0)
     def search_videos(self, keyword: str, max_results: int = 10, region_code: str = "KR") -> List[Dict[str, Any]]:

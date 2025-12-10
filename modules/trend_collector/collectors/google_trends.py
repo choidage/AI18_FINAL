@@ -3,7 +3,7 @@
 SerpAPI를 통해 Google Trends 데이터를 수집합니다.
 """
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from datetime import datetime
 import time
 import random
@@ -14,9 +14,15 @@ try:
 except ImportError:
     SERPAPI_AVAILABLE = False
 
+try:
+    from pytrends.request import TrendReq
+    PYTRENDS_AVAILABLE = True
+except ImportError:
+    PYTRENDS_AVAILABLE = False
+
 from core.config.settings import settings
 from core.logging.logger import get_logger
-from core.schemas.models import TrendKeyword
+from core.schemas.models import TrendKeyword, Category
 from core.utils.helpers import retry_on_failure
 
 logger = get_logger(__name__)
@@ -25,6 +31,16 @@ logger = get_logger(__name__)
 class GoogleTrendsCollector:
     """구글 트렌드 수집기 (SerpAPI 사용)"""
 
+    # 카테고리별 Google Trends 카테고리 ID 매핑
+    # https://github.com/pat310/google-trends-api/wiki/Google-Trends-Categories
+    CATEGORY_IDS = {
+        Category.SPORTS: 20,  # Sports
+        Category.ECONOMY: 7,  # Business
+        Category.POLITICS: 16,  # News & Politics
+        Category.ENTERTAINMENT: 3,  # Arts & Entertainment
+        Category.TECHNOLOGY: 5,  # Computers & Electronics
+    }
+
     def __init__(self):
         """초기화"""
         self.api_key = settings.SERPAPI_API_KEY
@@ -32,17 +48,29 @@ class GoogleTrendsCollector:
         if not SERPAPI_AVAILABLE:
             logger.warning("SerpAPI library not installed. Run: pip install google-search-results")
 
+        if not PYTRENDS_AVAILABLE:
+            logger.warning("pytrends library not installed. Run: pip install pytrends")
+
         if not self.api_key:
             logger.warning("SERPAPI_API_KEY not configured")
 
+        # pytrends 초기화 (선택적)
+        self.pytrends = TrendReq(hl='ko-KR', tz=540) if PYTRENDS_AVAILABLE else None
+
     @retry_on_failure(max_retries=3, delay=1.0)
-    def collect_trends(self, limit: int = 10, region: str = "KR") -> List[TrendKeyword]:
+    def collect_trends(
+        self,
+        limit: int = 10,
+        region: str = "KR",
+        category: Optional[Category] = None
+    ) -> List[TrendKeyword]:
         """
         Google Trends에서 인기 검색어를 수집합니다.
 
         Args:
             limit: 수집할 키워드 수
             region: 지역 코드 (KR, US, etc.)
+            category: 카테고리 (선택)
 
         Returns:
             List[TrendKeyword]: 트렌드 키워드 리스트
@@ -51,7 +79,7 @@ class GoogleTrendsCollector:
             logger.warning("SerpAPI not available, returning empty list")
             return []
 
-        logger.info(f"Collecting trends from Google Trends (region: {region})...")
+        logger.info(f"Collecting trends from Google Trends (region: {region}, category: {category})...")
 
         try:
             # SerpAPI를 사용하여 Google Trends 데이터 수집
@@ -60,6 +88,10 @@ class GoogleTrendsCollector:
                 "geo": region,
                 "api_key": self.api_key
             }
+
+            # 카테고리 ID 추가 (있는 경우)
+            if category and category in self.CATEGORY_IDS:
+                params["cat"] = self.CATEGORY_IDS[category]
 
             search = GoogleSearch(params)
             results = search.get_dict()
@@ -81,12 +113,17 @@ class GoogleTrendsCollector:
                     keyword=keyword,
                     score=score,
                     source="google_trends",
+                    category=category,
                     collected_at=datetime.now(),
                     metadata={
                         "rank": idx + 1,
                         "region": region,
                         "traffic": traffic,
                         "articles": item.get("articles", [])
+                    },
+                    score_breakdown={
+                        "rank_score": (limit - idx) / limit * 70,
+                        "traffic_score": min(30, traffic / 10000 * 30) if traffic else 0
                     }
                 )
                 trend_keywords.append(trend)
@@ -97,6 +134,25 @@ class GoogleTrendsCollector:
         except Exception as e:
             logger.error(f"Failed to collect Google Trends: {e}")
             return []
+
+    def collect_trends_by_category(
+        self,
+        category: Category,
+        limit: int = 10,
+        region: str = "KR"
+    ) -> List[TrendKeyword]:
+        """
+        특정 카테고리의 트렌드 수집
+
+        Args:
+            category: 카테고리
+            limit: 수집할 트렌드 수
+            region: 지역 코드
+
+        Returns:
+            List[TrendKeyword]: 트렌드 리스트
+        """
+        return self.collect_trends(limit=limit, region=region, category=category)
 
     def get_trending_searches(self, region: str = "KR", limit: int = 20) -> List[Dict[str, Any]]:
         """
