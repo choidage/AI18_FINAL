@@ -71,16 +71,58 @@ class DatabaseConnection:
         """초기 테이블들을 생성합니다."""
         cursor = self._connection.cursor()
 
-        # 트렌드 키워드 테이블
+        # 트렌드 키워드 테이블 (현재 데이터)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS trends (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 keyword TEXT NOT NULL,
                 score REAL NOT NULL,
                 source TEXT NOT NULL,
+                category TEXT,
+                score_breakdown TEXT,
+                metadata TEXT,
                 collected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 collected_date TEXT DEFAULT CURRENT_DATE,
-                UNIQUE(keyword, source, collected_date)
+                UNIQUE(keyword, source, category, collected_date)
+            )
+        """)
+
+        # 트렌드 키워드 아카이브 테이블 (년도별 old data)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS trends_archive (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                keyword TEXT NOT NULL,
+                score REAL NOT NULL,
+                source TEXT NOT NULL,
+                category TEXT,
+                score_breakdown TEXT,
+                metadata TEXT,
+                collected_at TIMESTAMP,
+                collected_date TEXT,
+                archived_year INTEGER NOT NULL,
+                archived_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(keyword, source, category, collected_date, archived_year)
+            )
+        """)
+
+        # 트렌드 점수 산정 로그 테이블
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS trend_scoring_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                trend_id INTEGER,
+                keyword TEXT NOT NULL,
+                category TEXT,
+                source TEXT NOT NULL,
+                raw_score REAL,
+                final_score REAL NOT NULL,
+                source_weight REAL,
+                search_volume REAL,
+                growth_rate REAL,
+                multi_source_bonus REAL,
+                category_relevance REAL,
+                calculation_details TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (trend_id) REFERENCES trends(id)
             )
         """)
 
@@ -102,7 +144,9 @@ class DatabaseConnection:
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS generated_contents (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                trend_id INTEGER,
                 keyword TEXT NOT NULL,
+                category TEXT,
                 title TEXT NOT NULL,
                 content TEXT NOT NULL,
                 draft_content TEXT,
@@ -112,7 +156,8 @@ class DatabaseConnection:
                 seo_score REAL,
                 status TEXT DEFAULT 'draft',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (trend_id) REFERENCES trends(id)
             )
         """)
 

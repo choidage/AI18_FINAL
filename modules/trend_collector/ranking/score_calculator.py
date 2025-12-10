@@ -3,11 +3,14 @@
 여러 소스의 트렌드 데이터를 통합하여 종합 점수를 산출합니다.
 """
 
-from typing import List, Dict
+from typing import List, Dict, Optional
 from collections import Counter
+from datetime import datetime
+import json
 
 from core.logging.logger import get_logger
 from core.schemas.models import TrendKeyword
+from core.database.connection import db
 
 logger = get_logger(__name__)
 
@@ -273,4 +276,84 @@ class TrendScoreCalculator:
                 if trend.metadata.get("source_count", 0) > 1
             )
         }
+
+    def log_score_calculation(
+        self,
+        trend: TrendKeyword,
+        trend_id: Optional[int] = None
+    ) -> None:
+        """
+        점수 산정 로그를 DB에 저장합니다.
+
+        Args:
+            trend: 트렌드 키워드
+            trend_id: 트렌드 ID (DB에 저장된 경우)
+        """
+        try:
+            # 점수 상세 정보 추출
+            score_breakdown = trend.score_breakdown if hasattr(trend, 'score_breakdown') else {}
+
+            # 카테고리 정보
+            category = trend.category.value if hasattr(trend, 'category') and trend.category else None
+
+            # 계산 상세 정보 JSON으로 직렬화
+            calculation_details = json.dumps({
+                "metadata": trend.metadata,
+                "score_breakdown": score_breakdown,
+                "sources": trend.metadata.get("sources", []) if isinstance(trend.metadata, dict) else []
+            }, ensure_ascii=False)
+
+            # DB에 로그 저장
+            db.execute(
+                """
+                INSERT INTO trend_scoring_logs (
+                    trend_id, keyword, category, source,
+                    raw_score, final_score,
+                    source_weight, search_volume, growth_rate,
+                    multi_source_bonus, category_relevance,
+                    calculation_details
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    trend_id,
+                    trend.keyword,
+                    category,
+                    trend.source,
+                    score_breakdown.get("rank_score", 0) if score_breakdown else 0,
+                    trend.score,
+                    self._get_weight(trend.source),
+                    score_breakdown.get("traffic_score", 0) if score_breakdown else 0,
+                    score_breakdown.get("growth_rate", 0) if score_breakdown else 0,
+                    score_breakdown.get("multi_source_bonus", 0) if score_breakdown else 0,
+                    score_breakdown.get("category_relevance", 0) if score_breakdown else 0,
+                    calculation_details
+                )
+            )
+
+            logger.debug(f"Logged score calculation for '{trend.keyword}' (score={trend.score:.2f})")
+
+        except Exception as e:
+            logger.error(f"Failed to log score calculation for '{trend.keyword}': {e}")
+
+    def log_batch_score_calculations(self, trends: List[TrendKeyword]) -> int:
+        """
+        여러 트렌드의 점수 산정 로그를 일괄 저장합니다.
+
+        Args:
+            trends: 트렌드 리스트
+
+        Returns:
+            int: 저장된 로그 개수
+        """
+        logged_count = 0
+
+        for trend in trends:
+            try:
+                self.log_score_calculation(trend)
+                logged_count += 1
+            except Exception as e:
+                logger.error(f"Failed to log score for '{trend.keyword}': {e}")
+
+        logger.info(f"Logged {logged_count}/{len(trends)} score calculations")
+        return logged_count
 
