@@ -154,11 +154,35 @@ project/
 
 ## 설치 & 실행
 
-### 1. 패키지 설치
+### 1. 자동 설치 스크립트 사용 (권장)
 
+**macOS/Linux:**
+```bash
+chmod +x scripts/setup.sh
+./scripts/setup.sh
 ```
+
+**Windows:**
+```cmd
+scripts\setup.bat
+```
+
+### 1-1. 수동 설치
+
+**1-1-1. 패키지 설치**
+```bash
 pip install -r requirements.txt
 ```
+
+**1-1-2. Playwright 브라우저 설치 (필수)**
+
+네이버 실시간 검색어 크롤링을 위해 Playwright 브라우저 바이너리를 설치해야 합니다:
+
+```bash
+playwright install chromium
+```
+
+**⚠️ 중요**: `pip install playwright`만으로는 부족하며, 반드시 `playwright install chromium` 명령어를 실행해야 합니다. 이 단계를 건너뛰면 네이버 실시간 검색어 크롤링이 실패합니다.
 
 ### 2. 환경 변수 설정(.env)
 
@@ -222,4 +246,5 @@ streamlit run dashboard/main.py
 
 이 프로젝트는 모듈별 책임이 명확하고, 각 단계가 독립적으로 교체·확장될 수 있도록 설계했습니다.
 팀원은 각자 맡은 모듈만 완성해도 전체 시스템은 자동으로 조립되며, 운영자는 대시보드에서 전체 흐름을 확인하고 관리할 수 있습니다.
+
 

@@ -34,7 +34,13 @@ class NaverRealtimeCollector:
             headless: 브라우저를 백그라운드에서 실행할지 여부
         """
         if not PLAYWRIGHT_AVAILABLE:
-            logger.warning("playwright not installed. Install with: pip install playwright && playwright install chromium")
+            logger.error(
+                "⚠️ Playwright가 설치되지 않았습니다!\n"
+                "설치 방법:\n"
+                "  1. pip install playwright\n"
+                "  2. playwright install chromium\n"
+                "또는 scripts/setup.sh 스크립트를 실행하세요."
+            )
         
         self.headless = headless
         self.playwright = None
@@ -53,7 +59,16 @@ class NaverRealtimeCollector:
             logger.debug("Browser started successfully")
             return True
         except Exception as e:
-            logger.error(f"Failed to start browser: {e}")
+            error_msg = str(e).lower()
+            if "executable doesn't exist" in error_msg or "browser" in error_msg:
+                logger.error(
+                    "❌ Playwright 브라우저 바이너리가 설치되지 않았습니다!\n"
+                    "다음 명령어를 실행하세요:\n"
+                    "  playwright install chromium\n"
+                    "또는 scripts/setup.sh 스크립트를 실행하세요."
+                )
+            else:
+                logger.error(f"브라우저 시작 실패: {e}")
             return False
 
     def _close_browser(self):
@@ -81,7 +96,7 @@ class NaverRealtimeCollector:
             List[TrendKeyword]: 트렌드 키워드 리스트
         """
         if not PLAYWRIGHT_AVAILABLE:
-            logger.warning("playwright not available, returning empty list")
+            logger.error("Playwright가 설치되지 않아 네이버 실시간 검색어를 수집할 수 없습니다.")
             return []
 
         logger.info("Collecting realtime trends from Signal (Naver-based)...")
@@ -89,6 +104,7 @@ class NaverRealtimeCollector:
         try:
             # 브라우저 시작
             if not self._start_browser():
+                logger.error("브라우저를 시작할 수 없어 네이버 실시간 검색어 수집을 건너뜁니다.")
                 return []
 
             # 시그널 실시간 검색어 페이지
