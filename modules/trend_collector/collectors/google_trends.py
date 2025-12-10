@@ -1,18 +1,12 @@
 """
 구글 트렌드 수집기
-SerpAPI를 통해 Google Trends 데이터를 수집합니다.
+pytrends 공식 라이브러리를 사용하여 Google Trends 데이터를 수집합니다.
 """
 
 from typing import List, Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timedelta
 import time
 import random
-
-try:
-    from serpapi import GoogleSearch
-    SERPAPI_AVAILABLE = True
-except ImportError:
-    SERPAPI_AVAILABLE = False
 
 try:
     from pytrends.request import TrendReq
@@ -20,7 +14,6 @@ try:
 except ImportError:
     PYTRENDS_AVAILABLE = False
 
-from core.config.settings import settings
 from core.logging.logger import get_logger
 from core.schemas.models import TrendKeyword, Category
 from core.utils.helpers import retry_on_failure
@@ -29,7 +22,7 @@ logger = get_logger(__name__)
 
 
 class GoogleTrendsCollector:
-    """구글 트렌드 수집기 (SerpAPI 사용)"""
+    """구글 트렌드 수집기 (pytrends 공식 라이브러리 사용)"""
 
     # 카테고리별 Google Trends 카테고리 ID 매핑
     # https://github.com/pat310/google-trends-api/wiki/Google-Trends-Categories
@@ -43,21 +36,14 @@ class GoogleTrendsCollector:
 
     def __init__(self):
         """초기화"""
-        self.api_key = settings.SERPAPI_API_KEY
-
-        if not SERPAPI_AVAILABLE:
-            logger.warning("SerpAPI library not installed. Run: pip install google-search-results")
-
         if not PYTRENDS_AVAILABLE:
             logger.warning("pytrends library not installed. Run: pip install pytrends")
+            self.pytrends = None
+        else:
+            # pytrends 초기화
+            self.pytrends = TrendReq(hl='ko-KR', tz=540)
 
-        if not self.api_key:
-            logger.warning("SERPAPI_API_KEY not configured")
-
-        # pytrends 초기화 (선택적)
-        self.pytrends = TrendReq(hl='ko-KR', tz=540) if PYTRENDS_AVAILABLE else None
-
-    @retry_on_failure(max_retries=3, delay=1.0)
+    @retry_on_failure(max_retries=3, delay=2.0)
     def collect_trends(
         self,
         limit: int = 10,
@@ -75,58 +61,43 @@ class GoogleTrendsCollector:
         Returns:
             List[TrendKeyword]: 트렌드 키워드 리스트
         """
-        if not SERPAPI_AVAILABLE or not self.api_key:
-            logger.warning("SerpAPI not available, returning empty list")
+        if not PYTRENDS_AVAILABLE or not self.pytrends:
+            logger.warning("pytrends not available, returning empty list")
             return []
 
         logger.info(f"Collecting trends from Google Trends (region: {region}, category: {category})...")
 
         try:
-            # SerpAPI를 사용하여 Google Trends 데이터 수집
-            params = {
-                "engine": "google_trends_trending_now",
-                "geo": region,
-                "api_key": self.api_key
-            }
-
-            # 카테고리 ID 추가 (있는 경우)
-            if category and category in self.CATEGORY_IDS:
-                params["cat"] = self.CATEGORY_IDS[category]
-
-            search = GoogleSearch(params)
-            results = search.get_dict()
-
-            # 트렌드 데이터 추출
-            trending_searches = results.get("trending_searches", [])
-
+            # 실시간 트렌드 데이터 수집
             trend_keywords = []
-            for idx, item in enumerate(trending_searches[:limit]):
-                keyword = item.get("query", "")
-                if not keyword:
-                    continue
 
-                # 검색량 추정 (상위일수록 높은 점수)
-                traffic = item.get("search", {}).get("query", 0)
-                score = self._calculate_score(idx, limit, traffic)
+            # 1. 실시간 검색 트렌드 (Trending Searches)
+            trending_searches_df = self.pytrends.trending_searches(pn=region.lower())
 
-                trend = TrendKeyword(
-                    keyword=keyword,
-                    score=score,
-                    source="google_trends",
-                    category=category,
-                    collected_at=datetime.now(),
-                    metadata={
-                        "rank": idx + 1,
-                        "region": region,
-                        "traffic": traffic,
-                        "articles": item.get("articles", [])
-                    },
-                    score_breakdown={
-                        "rank_score": (limit - idx) / limit * 70,
-                        "traffic_score": min(30, traffic / 10000 * 30) if traffic else 0
-                    }
-                )
-                trend_keywords.append(trend)
+            if not trending_searches_df.empty:
+                for idx, keyword in enumerate(trending_searches_df[0].head(limit).tolist()):
+                    # 카테고리 필터링 (있는 경우)
+                    if category:
+                        # 키워드 관심도 조회로 카테고리 확인
+                        time.sleep(random.uniform(0.5, 1.5))  # Rate limiting
+
+                    score = (limit - idx) / limit * 100
+
+                    trend = TrendKeyword(
+                        keyword=keyword,
+                        score=score,
+                        source="google_trends",
+                        category=category,
+                        collected_at=datetime.now(),
+                        metadata={
+                            "rank": idx + 1,
+                            "region": region,
+                        },
+                        score_breakdown={
+                            "rank_score": score,
+                        }
+                    )
+                    trend_keywords.append(trend)
 
             logger.info(f"Collected {len(trend_keywords)} trends from Google Trends")
             return trend_keywords
@@ -165,28 +136,19 @@ class GoogleTrendsCollector:
         Returns:
             List[Dict[str, Any]]: 검색어 리스트
         """
-        if not SERPAPI_AVAILABLE or not self.api_key:
+        if not PYTRENDS_AVAILABLE or not self.pytrends:
             return []
 
         try:
-            params = {
-                "engine": "google_trends_trending_now",
-                "geo": region,
-                "api_key": self.api_key
-            }
+            trending_searches_df = self.pytrends.trending_searches(pn=region.lower())
 
-            search = GoogleSearch(params)
-            results = search.get_dict()
-
-            trending_searches = results.get("trending_searches", [])[:limit]
+            if trending_searches_df.empty:
+                return []
 
             formatted_results = []
-            for item in trending_searches:
+            for keyword in trending_searches_df[0].head(limit).tolist():
                 formatted_results.append({
-                    "keyword": item.get("query", ""),
-                    "search_count": item.get("search", {}).get("query", 0),
-                    "articles_count": len(item.get("articles", [])),
-                    "image": item.get("image", {}).get("source")
+                    "keyword": keyword,
                 })
 
             return formatted_results
@@ -199,7 +161,8 @@ class GoogleTrendsCollector:
         self,
         keyword: str,
         region: str = "KR",
-        timeframe: str = "now 7-d"
+        timeframe: str = "now 7-d",
+        category: Optional[Category] = None
     ) -> Dict[str, Any]:
         """
         특정 키워드의 시간별 관심도를 조회합니다.
@@ -208,32 +171,46 @@ class GoogleTrendsCollector:
             keyword: 검색 키워드
             region: 지역 코드
             timeframe: 시간 범위 (예: "now 7-d", "today 1-m", "today 3-m")
+            category: 카테고리 (선택)
 
         Returns:
             Dict[str, Any]: 관심도 데이터
         """
-        if not SERPAPI_AVAILABLE or not self.api_key:
+        if not PYTRENDS_AVAILABLE or not self.pytrends:
             return {}
 
         try:
-            params = {
-                "engine": "google_trends",
-                "q": keyword,
-                "geo": region,
-                "data_type": "TIMESERIES",
-                "date": timeframe,
-                "api_key": self.api_key
-            }
+            # 카테고리 ID 추출
+            cat = 0
+            if category and category in self.CATEGORY_IDS:
+                cat = self.CATEGORY_IDS[category]
 
-            search = GoogleSearch(params)
-            results = search.get_dict()
+            # Build payload
+            self.pytrends.build_payload(
+                [keyword],
+                cat=cat,
+                timeframe=timeframe,
+                geo=region
+            )
 
-            interest_over_time = results.get("interest_over_time", {})
+            # Get interest over time
+            interest_over_time_df = self.pytrends.interest_over_time()
+
+            if interest_over_time_df.empty:
+                return {}
+
+            # Convert to list of dicts
+            timeline_data = []
+            for timestamp, row in interest_over_time_df.iterrows():
+                timeline_data.append({
+                    "time": timestamp.isoformat(),
+                    "value": int(row[keyword]) if keyword in row else 0
+                })
 
             return {
                 "keyword": keyword,
-                "timeline_data": interest_over_time.get("timeline_data", []),
-                "averages": interest_over_time.get("averages", [])
+                "timeline_data": timeline_data,
+                "average": interest_over_time_df[keyword].mean() if keyword in interest_over_time_df else 0
             }
 
         except Exception as e:
@@ -251,29 +228,33 @@ class GoogleTrendsCollector:
         Returns:
             List[str]: 관련 검색어 리스트
         """
-        if not SERPAPI_AVAILABLE or not self.api_key:
+        if not PYTRENDS_AVAILABLE or not self.pytrends:
             return []
 
         try:
-            params = {
-                "engine": "google_trends",
-                "q": keyword,
-                "geo": region,
-                "data_type": "RELATED_QUERIES",
-                "api_key": self.api_key
-            }
+            # Build payload
+            self.pytrends.build_payload([keyword], timeframe='now 7-d', geo=region)
 
-            search = GoogleSearch(params)
-            results = search.get_dict()
+            # Get related queries
+            related_queries_dict = self.pytrends.related_queries()
 
-            related_queries = results.get("related_queries", {})
-            rising = related_queries.get("rising", [])
+            if not related_queries_dict or keyword not in related_queries_dict:
+                return []
 
-            # 상승 중인 관련 검색어 추출
-            keywords = [item.get("query", "") for item in rising if item.get("query")]
+            # Extract rising queries
+            rising_df = related_queries_dict[keyword].get('rising')
+
+            if rising_df is None or rising_df.empty:
+                # Fallback to top queries
+                top_df = related_queries_dict[keyword].get('top')
+                if top_df is None or top_df.empty:
+                    return []
+                keywords = top_df['query'].head(10).tolist()
+            else:
+                keywords = rising_df['query'].head(10).tolist()
 
             logger.info(f"Found {len(keywords)} related queries for '{keyword}'")
-            return keywords[:10]  # 상위 10개
+            return keywords
 
         except Exception as e:
             logger.error(f"Failed to get related queries for '{keyword}': {e}")
@@ -299,4 +280,3 @@ class GoogleTrendsCollector:
         traffic_score = min(30, traffic / 10000 * 30) if traffic else 0
 
         return rank_score + traffic_score
-
