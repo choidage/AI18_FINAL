@@ -19,6 +19,15 @@ from core.utils.helpers import retry_on_failure, clean_text, extract_keywords
 
 logger = get_logger(__name__)
 
+# 카테고리별 검색 키워드
+CATEGORY_KEYWORDS = {
+    "스포츠": "스포츠 뉴스",
+    "경제": "경제 금융 뉴스",
+    "정치": "정치 뉴스",
+    "연예": "연예 엔터테인먼트 뉴스",
+    "기술": "IT 기술 뉴스"
+}
+
 
 class NaverTrendCollector:
     """네이버 트렌드 수집기 (SerpAPI 기반)"""
@@ -241,4 +250,90 @@ class NaverTrendCollector:
         popularity = min(100, (total_score / 30) * 100)
 
         return popularity
+
+    @retry_on_failure(max_retries=3, delay=1.0)
+    def get_category_trends(
+        self,
+        category: str,
+        limit: int = 10
+    ) -> List[TrendKeyword]:
+        """
+        특정 카테고리의 트렌드를 네이버 검색에서 수집합니다.
+
+        Args:
+            category: 카테고리 이름 (스포츠, 경제, 정치, 연예, 기술)
+            limit: 수집할 키워드 수
+
+        Returns:
+            List[TrendKeyword]: 트렌드 키워드 리스트
+        """
+        if not SERPAPI_AVAILABLE or not self.api_key:
+            logger.warning("SerpAPI not available, returning empty list")
+            return []
+
+        search_keyword = CATEGORY_KEYWORDS.get(category)
+        if search_keyword is None:
+            logger.warning(f"Unknown category: {category}")
+            return []
+
+        logger.info(f"Collecting {category} trends from Naver Search (keyword={search_keyword})...")
+
+        try:
+            # 네이버 뉴스 검색으로 카테고리 관련 트렌드 수집
+            search_params = {
+                "engine": "naver",
+                "query": search_keyword,
+                "where": "news",
+                "api_key": self.api_key
+            }
+
+            search = GoogleSearch(search_params)
+            results = search.get_dict()
+
+            news_results = results.get("news_results", [])
+
+            trend_keywords = []
+            seen_keywords = set()
+
+            for idx, item in enumerate(news_results):
+                title = item.get("title", "")
+                if not title:
+                    continue
+
+                # 제목을 키워드로 사용 (너무 긴 경우 축약)
+                keyword = clean_text(title)
+                keyword = keyword[:50] if len(keyword) > 50 else keyword
+
+                # 중복 제거
+                if keyword.lower() in seen_keywords:
+                    continue
+                seen_keywords.add(keyword.lower())
+
+                score = (limit - len(trend_keywords)) / limit * 100
+
+                trend = TrendKeyword(
+                    keyword=keyword,
+                    score=score,
+                    source="naver_category",
+                    collected_at=datetime.now(),
+                    metadata={
+                        "rank": len(trend_keywords) + 1,
+                        "category": category,
+                        "search_keyword": search_keyword,
+                        "source_name": item.get("source", ""),
+                        "source_url": item.get("link", ""),
+                        "snippet": clean_text(item.get("snippet", ""))[:100] if item.get("snippet") else ""
+                    }
+                )
+                trend_keywords.append(trend)
+
+                if len(trend_keywords) >= limit:
+                    break
+
+            logger.info(f"Collected {len(trend_keywords)} {category} trends from Naver")
+            return trend_keywords
+
+        except Exception as e:
+            logger.error(f"Failed to collect {category} trends from Naver: {e}")
+            return []
 

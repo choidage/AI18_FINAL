@@ -21,6 +21,33 @@ from core.utils.helpers import retry_on_failure
 
 logger = get_logger(__name__)
 
+# Google Trends 카테고리 코드
+# https://serpapi.com/google-trends-categories
+CATEGORY_CODES = {
+    "스포츠": 20,
+    "경제": 12,
+    "정치": 16,
+    "연예": 3,
+    "기술": 13
+}
+
+# 카테고리별 검색 키워드
+CATEGORY_KEYWORDS = {
+    "스포츠": "스포츠 뉴스",
+    "경제": "경제 금융 뉴스",
+    "정치": "정치 뉴스",
+    "연예": "연예 엔터테인먼트 뉴스",
+    "기술": "IT 기술 뉴스"
+}
+
+CATEGORY_NAMES = {
+    "스포츠": "Sports",
+    "경제": "Business & Finance",
+    "정치": "Law & Government",
+    "연예": "Entertainment",
+    "기술": "Technology"
+}
+
 
 class GoogleTrendsCollector:
     """구글 트렌드 수집기 (SerpAPI 사용)"""
@@ -221,6 +248,98 @@ class GoogleTrendsCollector:
 
         except Exception as e:
             logger.error(f"Failed to get related queries for '{keyword}': {e}")
+            return []
+
+    @retry_on_failure(max_retries=3, delay=1.0)
+    def get_category_trends(
+        self,
+        category: str,
+        limit: int = 10,
+        region: str = "KR"
+    ) -> List[TrendKeyword]:
+        """
+        특정 카테고리의 트렌드를 Google 검색에서 수집합니다.
+
+        Args:
+            category: 카테고리 이름 (스포츠, 경제, 정치, 연예, 기술)
+            limit: 수집할 키워드 수
+            region: 지역 코드
+
+        Returns:
+            List[TrendKeyword]: 트렌드 키워드 리스트
+        """
+        if not SERPAPI_AVAILABLE or not self.api_key:
+            logger.warning("SerpAPI not available, returning empty list")
+            return []
+
+        search_keyword = CATEGORY_KEYWORDS.get(category)
+        if search_keyword is None:
+            logger.warning(f"Unknown category: {category}")
+            return []
+
+        logger.info(f"Collecting {category} trends from Google Search (keyword={search_keyword}, region={region})...")
+
+        try:
+            # Google 검색으로 카테고리 관련 뉴스/트렌드 검색
+            params = {
+                "engine": "google",
+                "q": search_keyword,
+                "gl": region.lower(),
+                "hl": "ko",
+                "tbm": "nws",  # 뉴스 검색
+                "num": limit * 2,  # 더 많이 가져와서 필터링
+                "api_key": self.api_key
+            }
+
+            search = GoogleSearch(params)
+            results = search.get_dict()
+
+            # 뉴스 결과에서 키워드 추출
+            news_results = results.get("news_results", [])
+            
+            trend_keywords = []
+            seen_keywords = set()
+            
+            for idx, item in enumerate(news_results):
+                # 제목에서 주요 키워드 추출
+                title = item.get("title", "")
+                if not title:
+                    continue
+                
+                # 제목을 키워드로 사용 (너무 긴 경우 축약)
+                keyword = title[:50] if len(title) > 50 else title
+                
+                # 중복 제거
+                if keyword.lower() in seen_keywords:
+                    continue
+                seen_keywords.add(keyword.lower())
+                
+                score = self._calculate_score(len(trend_keywords), limit)
+
+                trend = TrendKeyword(
+                    keyword=keyword,
+                    score=score,
+                    source="google_category",
+                    collected_at=datetime.now(),
+                    metadata={
+                        "rank": len(trend_keywords) + 1,
+                        "category": category,
+                        "search_keyword": search_keyword,
+                        "region": region,
+                        "source_url": item.get("link", ""),
+                        "snippet": item.get("snippet", "")[:100] if item.get("snippet") else ""
+                    }
+                )
+                trend_keywords.append(trend)
+                
+                if len(trend_keywords) >= limit:
+                    break
+
+            logger.info(f"Collected {len(trend_keywords)} {category} trends from Google")
+            return trend_keywords
+
+        except Exception as e:
+            logger.error(f"Failed to collect {category} trends from Google: {e}")
             return []
 
     def _calculate_score(self, rank: int, total: int, traffic: int = 0) -> float:

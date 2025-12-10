@@ -12,9 +12,7 @@ from core.schemas.models import TrendKeyword
 
 from modules.trend_collector.collectors.naver import NaverTrendCollector
 from modules.trend_collector.collectors.google_trends import GoogleTrendsCollector
-from modules.trend_collector.collectors.youtube import YouTubeTrendCollector
 from modules.trend_collector.collectors.naver_realtime import NaverRealtimeCollector
-from modules.trend_collector.collectors.daum_realtime import DaumRealtimeCollector
 from modules.trend_collector.ranking.score_calculator import TrendScoreCalculator
 
 logger = get_logger(__name__)
@@ -32,18 +30,15 @@ class TrendCollectorService:
         """
         self.naver_collector = NaverTrendCollector()
         self.google_collector = GoogleTrendsCollector()
-        self.youtube_collector = YouTubeTrendCollector()
         self.score_calculator = TrendScoreCalculator()
 
         # 실시간 검색어 크롤러 (선택적)
         self.use_realtime = use_realtime
         if use_realtime:
             self.naver_realtime_collector = NaverRealtimeCollector()
-            self.daum_realtime_collector = DaumRealtimeCollector()
             logger.info("TrendCollectorService initialized with realtime collectors")
         else:
             self.naver_realtime_collector = None
-            self.daum_realtime_collector = None
             logger.info("TrendCollectorService initialized")
 
     def collect_all_trends(
@@ -116,29 +111,6 @@ class TrendCollectorService:
                 logger.error(f"Failed to collect Naver realtime: {e}")
                 trends_by_source["naver_realtime"] = []
 
-            # Daum 실시간 검색어
-            try:
-                daum_realtime = self.daum_realtime_collector.collect_trends(
-                    limit=limit_per_source
-                )
-                trends_by_source["daum_realtime"] = daum_realtime
-                logger.info(f"Collected {len(daum_realtime)} realtime trends from Daum")
-            except Exception as e:
-                logger.error(f"Failed to collect Daum realtime: {e}")
-                trends_by_source["daum_realtime"] = []
-
-            # YouTube 인기 동영상 차트
-            try:
-                youtube_trends = self.youtube_collector.collect_trends(
-                    limit=limit_per_source,
-                    region_code=region
-                )
-                trends_by_source["youtube"] = youtube_trends
-                logger.info(f"Collected {len(youtube_trends)} trending videos from YouTube")
-            except Exception as e:
-                logger.error(f"Failed to collect from YouTube: {e}")
-                trends_by_source["youtube"] = []
-
         else:
             # ========== 기존 검색 기반 모드 ==========
             # 키워드 검색 결과 기반 트렌드 수집
@@ -163,18 +135,6 @@ class TrendCollectorService:
             except Exception as e:
                 logger.error(f"Failed to collect from Google Trends: {e}")
                 trends_by_source["google_trends"] = []
-
-            # 유튜브 트렌딩
-            try:
-                youtube_trends = self.youtube_collector.collect_trends(
-                    limit=limit_per_source,
-                    region_code=region
-                )
-                trends_by_source["youtube"] = youtube_trends
-                logger.info(f"Collected {len(youtube_trends)} trends from YouTube")
-            except Exception as e:
-                logger.error(f"Failed to collect from YouTube: {e}")
-                trends_by_source["youtube"] = []
 
         return trends_by_source
 
@@ -288,7 +248,8 @@ class TrendCollectorService:
                         result_trends.append(trend_obj)
                     else:
                         # 이미 TrendKeyword 객체인 경우
-                        # metadata에 sources 정보가 없으면 추가
+                        # source 필드와 metadata의 sources 정보를 업데이트
+                        trend.source = source  # 소스 필드 업데이트
                         if not hasattr(trend, 'metadata') or not isinstance(trend.metadata, dict):
                             trend.metadata = {}
                         if "sources" not in trend.metadata or not trend.metadata["sources"]:
@@ -411,6 +372,60 @@ class TrendCollectorService:
         except Exception as e:
             logger.error(f"Failed to retrieve trends from database: {e}")
             return []
+
+    def collect_category_trends(
+        self,
+        categories: List[str],
+        limit_per_category: int = 10,
+        region: str = "KR"
+    ) -> Dict[str, Dict[str, List[TrendKeyword]]]:
+        """
+        카테고리별 트렌드를 구글, 네이버에서 수집합니다.
+
+        Args:
+            categories: 카테고리 리스트 (스포츠, 경제, 정치, 연예, 기술)
+            limit_per_category: 카테고리당 수집할 키워드 수 (소스당)
+            region: 지역 코드
+
+        Returns:
+            Dict[str, Dict[str, List[TrendKeyword]]]: 카테고리별, 소스별 트렌드 딕셔너리
+            예: {"스포츠": {"google": [...], "naver": [...]}, ...}
+        """
+        logger.info(f"Collecting category trends for {categories} from Google, Naver...")
+
+        category_trends = {}
+
+        for category in categories:
+            category_trends[category] = {
+                "google": [],
+                "naver": []
+            }
+
+            # 구글에서 수집
+            try:
+                google_trends = self.google_collector.get_category_trends(
+                    category=category,
+                    limit=limit_per_category,
+                    region=region
+                )
+                category_trends[category]["google"] = google_trends
+                logger.info(f"Collected {len(google_trends)} {category} trends from Google")
+            except Exception as e:
+                logger.error(f"Failed to collect {category} trends from Google: {e}")
+
+            # 네이버에서 수집
+            try:
+                naver_trends = self.naver_collector.get_category_trends(
+                    category=category,
+                    limit=limit_per_category
+                )
+                category_trends[category]["naver"] = naver_trends
+                logger.info(f"Collected {len(naver_trends)} {category} trends from Naver")
+            except Exception as e:
+                logger.error(f"Failed to collect {category} trends from Naver: {e}")
+
+        logger.info(f"Category trends collection complete: {len(category_trends)} categories")
+        return category_trends
 
     def run(
         self,

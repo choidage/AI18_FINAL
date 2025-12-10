@@ -17,11 +17,27 @@ try:
 except ImportError:
     REQUESTS_AVAILABLE = False
 
+try:
+    from serpapi import GoogleSearch
+    SERPAPI_AVAILABLE = True
+except ImportError:
+    SERPAPI_AVAILABLE = False
+
+from core.config.settings import settings
 from core.logging.logger import get_logger
 from core.schemas.models import TrendKeyword
 from core.utils.helpers import retry_on_failure
 
 logger = get_logger(__name__)
+
+# 카테고리별 검색 키워드
+CATEGORY_KEYWORDS = {
+    "스포츠": "스포츠 뉴스",
+    "경제": "경제 금융 뉴스",
+    "정치": "정치 뉴스",
+    "연예": "연예 엔터테인먼트 뉴스",
+    "기술": "IT 기술 뉴스"
+}
 
 
 class DaumRealtimeCollector:
@@ -212,4 +228,93 @@ class DaumRealtimeCollector:
             return []
         except Exception as e:
             logger.error(f"Unexpected error collecting Daum trends: {e}")
+            return []
+
+    @retry_on_failure(max_retries=3, delay=2.0)
+    def get_category_trends(
+        self,
+        category: str,
+        limit: int = 10
+    ) -> List[TrendKeyword]:
+        """
+        특정 카테고리의 트렌드를 Daum 검색에서 수집합니다.
+
+        Args:
+            category: 카테고리 이름 (스포츠, 경제, 정치, 연예, 기술)
+            limit: 수집할 키워드 수
+
+        Returns:
+            List[TrendKeyword]: 트렌드 키워드 리스트
+        """
+        if not SERPAPI_AVAILABLE:
+            logger.warning("SerpAPI not available, returning empty list")
+            return []
+
+        api_key = settings.SERPAPI_API_KEY
+        if not api_key:
+            logger.warning("SERPAPI_API_KEY not configured")
+            return []
+
+        search_keyword = CATEGORY_KEYWORDS.get(category)
+        if search_keyword is None:
+            logger.warning(f"Unknown category: {category}")
+            return []
+
+        logger.info(f"Collecting {category} trends from Daum Search (keyword={search_keyword})...")
+
+        try:
+            # Daum 검색 API를 통해 카테고리 관련 트렌드 수집
+            search_params = {
+                "engine": "daum",
+                "q": search_keyword,
+                "api_key": api_key
+            }
+
+            search = GoogleSearch(search_params)
+            results = search.get_dict()
+
+            # 웹 결과에서 키워드 추출
+            web_results = results.get("organic_results", [])
+
+            trend_keywords = []
+            seen_keywords = set()
+
+            for idx, item in enumerate(web_results):
+                title = item.get("title", "")
+                if not title:
+                    continue
+
+                # 제목을 키워드로 사용 (너무 긴 경우 축약)
+                keyword = title[:50] if len(title) > 50 else title
+
+                # 중복 제거
+                if keyword.lower() in seen_keywords:
+                    continue
+                seen_keywords.add(keyword.lower())
+
+                score = (limit - len(trend_keywords)) / limit * 100
+
+                trend = TrendKeyword(
+                    keyword=keyword,
+                    score=score,
+                    source="daum_category",
+                    collected_at=datetime.now(),
+                    metadata={
+                        "rank": len(trend_keywords) + 1,
+                        "category": category,
+                        "search_keyword": search_keyword,
+                        "source_url": item.get("link", ""),
+                        "snippet": item.get("snippet", "")[:100] if item.get("snippet") else ""
+                    }
+                )
+                trend_keywords.append(trend)
+
+                if len(trend_keywords) >= limit:
+                    break
+
+            logger.info(f"Collected {len(trend_keywords)} {category} trends from Daum")
+            return trend_keywords
+
+        except Exception as e:
+            logger.error(f"Failed to collect {category} trends from Daum: {e}")
             return []
