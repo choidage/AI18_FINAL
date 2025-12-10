@@ -9,6 +9,36 @@ from typing import Optional, List, Dict, Any
 from enum import Enum
 
 
+class Category(Enum):
+    """카테고리"""
+    SPORTS = "sports"  # 스포츠
+    ECONOMY = "economy"  # 경제 (비즈니스/금융)
+    POLITICS = "politics"  # 정치 (법률 및 정부)
+    ENTERTAINMENT = "entertainment"  # 연예 (엔터테인먼트)
+    TECHNOLOGY = "technology"  # 기술
+
+    @classmethod
+    def get_korean_name(cls, category: "Category") -> str:
+        """카테고리의 한글 이름 반환"""
+        names = {
+            cls.SPORTS: "스포츠",
+            cls.ECONOMY: "경제",
+            cls.POLITICS: "정치",
+            cls.ENTERTAINMENT: "연예",
+            cls.TECHNOLOGY: "기술",
+        }
+        return names.get(category, category.value)
+
+    @classmethod
+    def from_string(cls, value: str) -> "Category":
+        """문자열로부터 카테고리 생성"""
+        value_lower = value.lower()
+        for cat in cls:
+            if cat.value == value_lower or cat.name.lower() == value_lower:
+                return cat
+        raise ValueError(f"Invalid category: {value}")
+
+
 class ContentStatus(Enum):
     """콘텐츠 상태"""
     DRAFT = "draft"
@@ -32,8 +62,12 @@ class TrendKeyword:
     keyword: str
     score: float
     source: str  # naver, google, youtube 등
+    category: Optional[Category] = None  # 카테고리
     collected_at: datetime = field(default_factory=datetime.now)
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+    # 점수 산정 상세 정보
+    score_breakdown: Optional[Dict[str, float]] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         """딕셔너리로 변환"""
@@ -41,8 +75,10 @@ class TrendKeyword:
             "keyword": self.keyword,
             "score": self.score,
             "source": self.source,
+            "category": self.category.value if self.category else None,
             "collected_at": self.collected_at.isoformat(),
             "metadata": self.metadata,
+            "score_breakdown": self.score_breakdown or {},
         }
 
 

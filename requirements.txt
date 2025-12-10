@@ -18,23 +18,26 @@ openai
 streamlit
 plotly
 
-# === µ¥ÀÌÅÍ Ã³¸® ===
+# === ë°ì´í„° ì²˜ë¦¬ ===
 pandas
 numpy
 
-# === ½ºÄÉÁÙ¸µ & ÀÚµ¿È­ ===
+# === ìŠ¤ì¼€ì¤„ëŸ¬ & ìë™í™” ===
 schedule
 
 # === Slack Notification ===
 slack-sdk
 
-# === ±âÅ¸ À¯Æ¿ ===
+# === ê¸°íƒ€ ìœ í‹¸ ===
 beautifulsoup4
-rich  # CLI ½Ã°¢È­
+lxml
+rich  # CLI ì‹œê°í™”
 
-# === ºê¶ó¿ìÀú ÀÚµ¿È­ (³×ÀÌ¹ö ºí·Î±× ÀÚµ¿ Æ÷½ºÆÃ¿ë) ===
-playwright  # ºê¶ó¿ìÀú ÀÚµ¿È­
-# selenium  # ´ë¾È: Selenium »ç¿ë ½Ã ÁÖ¼® ÇØÁ¦
+# === ë¸Œë¼ìš°ì € ìë™í™” (ë„¤ì´ë²„ ë¸”ë¡œê·¸ ìë™ ë°œí–‰ìš©) ===
+playwright  # ë¸Œë¼ìš°ì € ìë™í™”
+# selenium  # ì˜µì…˜: Selenium ì‚¬ìš© ì‹œ ì£¼ì„ í•´ì œ
 
-# === API Å¬¶óÀÌ¾ğÆ® ===
-google-search-results  # SerpAPI (ÅëÇÕ °Ë»ö: Google Trends, Naver, YouTube µî)
+# === API í´ë¼ì´ì–¸íŠ¸ ===
+google-search-results  # SerpAPI (í†µí•© ê²€ìƒ‰: Google Trends, Naver, YouTube ë“±)
+pytrends  # Google Trends ê³µì‹ ë¼ì´ë¸ŒëŸ¬ë¦¬
+google-api-python-client  # YouTube Data API

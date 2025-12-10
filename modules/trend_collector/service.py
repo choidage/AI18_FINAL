@@ -5,16 +5,19 @@
 
 from typing import List, Dict, Optional
 from datetime import datetime
+import json
 
 from core.logging.logger import get_logger
 from core.database.connection import db
-from core.schemas.models import TrendKeyword
+from core.schemas.models import TrendKeyword, Category
 
 from modules.trend_collector.collectors.naver import NaverTrendCollector
 from modules.trend_collector.collectors.google_trends import GoogleTrendsCollector
 from modules.trend_collector.collectors.youtube import YouTubeTrendCollector
 from modules.trend_collector.collectors.naver_realtime import NaverRealtimeCollector
 from modules.trend_collector.collectors.daum_realtime import DaumRealtimeCollector
+from modules.trend_collector.collectors.naver_datalab import NaverDatalabCollector
+from modules.trend_collector.collectors.zum_realtime import ZumRealtimeCollector
 from modules.trend_collector.ranking.score_calculator import TrendScoreCalculator
 
 logger = get_logger(__name__)
@@ -23,33 +26,50 @@ logger = get_logger(__name__)
 class TrendCollectorService:
     """트렌드 수집 서비스"""
 
-    def __init__(self, use_realtime: bool = False):
+    def __init__(self, use_realtime: bool = False, use_official_apis: bool = True):
         """
         초기화
 
         Args:
             use_realtime: 실시간 검색어 수집 사용 여부 (크롤링 포함)
+            use_official_apis: 공식 API 사용 여부 (네이버 데이터랩, ZUM 등)
         """
+        # 기존 collectors
         self.naver_collector = NaverTrendCollector()
         self.google_collector = GoogleTrendsCollector()
         self.youtube_collector = YouTubeTrendCollector()
-        self.score_calculator = TrendScoreCalculator()
+
+        # 새로운 공식 API collectors
+        self.use_official_apis = use_official_apis
+        if use_official_apis:
+            self.naver_datalab_collector = NaverDatalabCollector()
+            self.zum_collector = ZumRealtimeCollector()
+        else:
+            self.naver_datalab_collector = None
+            self.zum_collector = None
 
         # 실시간 검색어 크롤러 (선택적)
         self.use_realtime = use_realtime
         if use_realtime:
             self.naver_realtime_collector = NaverRealtimeCollector()
             self.daum_realtime_collector = DaumRealtimeCollector()
+            if not use_official_apis:
+                self.zum_collector = ZumRealtimeCollector()
             logger.info("TrendCollectorService initialized with realtime collectors")
         else:
             self.naver_realtime_collector = None
             self.daum_realtime_collector = None
+            if not use_official_apis:
+                self.zum_collector = None
             logger.info("TrendCollectorService initialized")
+
+        self.score_calculator = TrendScoreCalculator()
 
     def collect_all_trends(
         self,
         limit_per_source: int = 10,
-        region: str = "KR"
+        region: str = "KR",
+        category: Optional[Category] = None
     ) -> Dict[str, List[TrendKeyword]]:
         """
         모든 소스에서 트렌드를 수집합니다.
@@ -57,11 +77,14 @@ class TrendCollectorService:
         Args:
             limit_per_source: 소스당 수집할 키워드 수
             region: 지역 코드
+            category: 카테고리 (선택)
 
         Returns:
             Dict[str, List[TrendKeyword]]: 소스별 트렌드 딕셔너리
         """
-        if self.use_realtime:
+        if category:
+            logger.info(f"Collecting trends for category: {category.value} (limit={limit_per_source}, region={region})...")
+        elif self.use_realtime:
             logger.info(f"Collecting REALTIME trending searches only (limit={limit_per_source}, region={region})...")
         else:
             logger.info(f"Collecting trends from all sources (limit={limit_per_source}, region={region})...")
@@ -323,34 +346,55 @@ class TrendCollectorService:
 
         for trend in trends:
             try:
-                # 중복 체크 (같은 키워드, 소스, 날짜)
+                # 카테고리 정보
+                category = trend.category.value if hasattr(trend, 'category') and trend.category else None
+
+                # 중복 체크 (같은 키워드, 소스, 카테고리, 날짜)
                 today = datetime.now().strftime('%Y-%m-%d')
                 existing = db.fetchone(
                     """
                     SELECT id FROM trends
-                    WHERE keyword = ? AND source = ? AND collected_date = ?
+                    WHERE keyword = ? AND source = ? AND category = ? AND collected_date = ?
                     """,
-                    (trend.keyword, trend.source, today)
+                    (trend.keyword, trend.source, category, today)
                 )
 
                 if existing:
-                    logger.debug(f"Trend already exists: {trend.keyword}")
+                    logger.debug(f"Trend already exists: {trend.keyword} ({category})")
                     continue
 
+                # 점수 상세 정보와 메타데이터 JSON 직렬화
+                score_breakdown_json = json.dumps(
+                    trend.score_breakdown if hasattr(trend, 'score_breakdown') else {},
+                    ensure_ascii=False
+                )
+                metadata_json = json.dumps(trend.metadata, ensure_ascii=False)
+
                 # 저장
-                db.execute(
+                cursor = db.execute(
                     """
-                    INSERT INTO trends (keyword, score, source, collected_at, collected_date)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO trends (
+                        keyword, score, source, category,
+                        score_breakdown, metadata,
+                        collected_at, collected_date
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         trend.keyword,
                         trend.score,
                         trend.source,
+                        category,
+                        score_breakdown_json,
+                        metadata_json,
                         trend.collected_at.isoformat(),
                         trend.collected_at.strftime('%Y-%m-%d')
                     )
                 )
+
+                # 점수 산정 로그 저장 (trend_id 포함)
+                trend_id = cursor.lastrowid
+                self.score_calculator.log_score_calculation(trend, trend_id=trend_id)
 
                 saved_count += 1
 
