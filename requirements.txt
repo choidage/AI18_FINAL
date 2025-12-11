@@ -40,3 +40,6 @@ playwright  # 브라우저 자동화
 # === API 클라이언트 ===
 pytrends  # Google Trends 공식 라이브러리
 google-api-python-client  # YouTube Data API v3
+
+# === 텍스트 유사도 계산 ===
+sentence-transformers  # 문장 임베딩 및 유사도 계산

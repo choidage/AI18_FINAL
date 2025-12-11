@@ -72,7 +72,7 @@ def get_trends_by_source(
     Args:
         source: 소스 이름
             - 검색 기반: naver, google_trends, youtube
-            - 실시간: google_trending_now, naver_realtime, daum_realtime
+            - 실시간: google_trending_now, naver_realtime
         limit: 수집할 트렌드 수
         region: 지역 코드
 
@@ -83,7 +83,7 @@ def get_trends_by_source(
         >>> trends = get_trends_by_source(source="naver_realtime", limit=20)
     """
     # Realtime sources require use_realtime=True
-    use_realtime = source in ["google_trending_now", "naver_realtime", "daum_realtime"]
+    use_realtime = source in ["google_trending_now", "naver_realtime"]
     service = TrendCollectorService(use_realtime=use_realtime)
 
     if source == "naver":
@@ -96,8 +96,6 @@ def get_trends_by_source(
         return service.youtube_collector.collect_trends(limit=limit, region_code=region)
     elif source == "naver_realtime":
         return service.naver_realtime_collector.collect_trends(limit=limit)
-    elif source == "daum_realtime":
-        return service.daum_realtime_collector.collect_trends(limit=limit)
     else:
         logger.error(f"Unknown source: {source}")
         return []
@@ -165,7 +163,7 @@ def quick_collect(limit: int = 5) -> List[TrendKeyword]:
         >>> for trend in trends:
         ...     print(f"{trend.source}: {trend.keyword}")
     """
-    # 실시간 검색어 모드로 수집 (use_realtime=True는 기본값)
-    trends = collect_trends(limit=limit, save_to_db=False, min_source_count=1)
+    # 실시간 검색어 모드로 수집 후 DB 저장
+    trends = collect_trends(limit=limit, save_to_db=True, min_source_count=1)
     return trends
 

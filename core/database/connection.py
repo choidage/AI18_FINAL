@@ -5,7 +5,7 @@ SQLite 및 ChromaDB 연결 풀을 관리합니다.
 
 import sqlite3
 from pathlib import Path
-from typing import Optional, Any
+from typing import Optional, Any, Dict
 from contextlib import contextmanager
 
 try:
@@ -71,6 +71,15 @@ class DatabaseConnection:
         """초기 테이블들을 생성합니다."""
         cursor = self._connection.cursor()
 
+        def _ensure_columns(table: str, required: Dict[str, str]):
+            """테이블에 필요한 컬럼이 없으면 추가합니다."""
+            cursor.execute(f"PRAGMA table_info({table})")
+            existing = {row[1] for row in cursor.fetchall()}  # row[1] == column name
+            for col, col_type in required.items():
+                if col not in existing:
+                    cursor.execute(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}")
+                    logger.info(f"Added missing column '{col}' to '{table}'")
+
         # 트렌드 키워드 테이블 (현재 데이터)
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS trends (
@@ -86,6 +95,11 @@ class DatabaseConnection:
                 UNIQUE(keyword, source, category, collected_date)
             )
         """)
+        _ensure_columns("trends", {
+            "category": "TEXT",
+            "score_breakdown": "TEXT",
+            "metadata": "TEXT"
+        })
 
         # 트렌드 키워드 아카이브 테이블 (년도별 old data)
         cursor.execute("""

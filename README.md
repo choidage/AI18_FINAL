@@ -168,7 +168,6 @@ project/
 │   │   │   ├── google_trends.py  # Google Trends (카테고리 지원)
 │   │   │   ├── youtube.py        # YouTube (카테고리 지원)
 │   │   │   ├── naver_realtime.py
-│   │   │   └── daum_realtime.py
 │   │   ├── ranking/
 │   │   │   └── score_calculator.py  # 점수 산정 + 로그 시스템
 │   │   ├── service.py
