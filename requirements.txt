@@ -37,5 +37,10 @@ playwright  # 브라우저 자동화
 # selenium  # 대안: Selenium 사용 시 주석 해제
 
 # === API 클라이언트 ===
-google-search-results  # SerpAPI (통합 검색: Google Trends, Naver, YouTube 등)
+pytrends  # Google Trends 공식 라이브러리
+google-api-python-client  # YouTube Data API v3
 
+# === 텍스트 유사도 계산 ===
+sentence-transformers  # 문장 임베딩 및 유사도 계산
+=======
+google-search-results  # SerpAPI (통합 검색: Google Trends, Naver, YouTube 등)
