@@ -1,4 +1,4 @@
-# === Core Backend ===
+﻿# === Core Backend ===
 python-dotenv
 requests
 
@@ -22,7 +22,7 @@ plotly
 pandas
 numpy
 
-# === 스케줄러 & 자동화 ===
+# === 스케줄링 & 자동화 ===
 schedule
 
 # === Slack Notification ===
@@ -30,12 +30,11 @@ slack-sdk
 
 # === 기타 유틸 ===
 beautifulsoup4
-lxml
 rich  # CLI 시각화
 
-# === 브라우저 자동화 (네이버 블로그 자동 발행용) ===
+# === 브라우저 자동화 (네이버 블로그 자동 포스팅용) ===
 playwright  # 브라우저 자동화
-# selenium  # 옵션: Selenium 사용 시 주석 해제
+# selenium  # 대안: Selenium 사용 시 주석 해제
 
 # === API 클라이언트 ===
 pytrends  # Google Trends 공식 라이브러리
@@ -43,3 +42,5 @@ google-api-python-client  # YouTube Data API v3
 
 # === 텍스트 유사도 계산 ===
 sentence-transformers  # 문장 임베딩 및 유사도 계산
+=======
+google-search-results  # SerpAPI (통합 검색: Google Trends, Naver, YouTube 등)
