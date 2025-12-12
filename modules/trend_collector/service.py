@@ -552,7 +552,7 @@ class TrendCollectorService:
         region: str = "KR"
     ) -> Dict[str, Dict[str, List[TrendKeyword]]]:
         """
-        카테고리별 트렌드를 구글, 네이버, 다음에서 수집합니다.
+        카테고리별 트렌드를 구글, 네이버에서 수집합니다.
 
         Args:
             categories: 카테고리 리스트 (스포츠, 경제, 정치, 연예, 기술)
@@ -589,7 +589,8 @@ class TrendCollectorService:
             try:
                 naver_trends = self.naver_collector.get_category_trends(
                     category=category,
-                    limit=limit_per_category
+                    limit=limit_per_category,
+                    days=2,
                 )
                 category_trends[category]["naver"] = naver_trends
                 logger.info(f"Collected {len(naver_trends)} {category} trends from Naver")

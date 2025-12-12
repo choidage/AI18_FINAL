@@ -230,6 +230,8 @@ class TrendScoreCalculator:
             # 검색 기반 모드
             "naver": self.naver_weight,
             "google_trends": self.google_weight,
+            "google_category": self.google_weight,
+            "naver_datalab": self.naver_weight,
             "youtube": self.youtube_weight,
             # 실시간 모드 (동일한 가중치 적용)
             "naver_realtime": self.naver_weight,
